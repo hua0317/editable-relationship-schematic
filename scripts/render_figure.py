@@ -980,6 +980,7 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
     if fig is None:
         plt.rcParams.update({
             "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
+            "svg.hashsalt": "editable-relationship-schematic",
             "font.family": "sans-serif", "font.sans-serif": pre["chain"],
             "font.size": font_pt, "axes.unicode_minus": False,
             "lines.linewidth": line_pt, "axes.linewidth": line_pt,
@@ -1405,6 +1406,7 @@ def draw_chart(spec, preset, palettes, warnings, fig=None, rect=None,
     if own_fig:
         plt.rcParams.update({
             "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
+            "svg.hashsalt": "editable-relationship-schematic",
             "font.family": "sans-serif", "font.sans-serif": chain,
             "font.size": font_pt, "axes.unicode_minus": False,
             "lines.linewidth": line_pt, "axes.linewidth": line_pt,
@@ -1554,6 +1556,7 @@ def render_panels(spec, presets, palettes, warnings):
                                      needs_cjk=spec_needs_cjk(spec))
     plt.rcParams.update({
         "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
+        "svg.hashsalt": "editable-relationship-schematic",
         "font.family": "sans-serif",
         "font.sans-serif": chain,
         "font.size": float(preset.get("font_pt", 7)),
