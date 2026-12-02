@@ -43,11 +43,14 @@ from common import eprint, norm_text, read_json, read_text, write_json
 # relation type -> glyph class (see templates/visual_grammar.md)
 RELATION_TYPES = {
     "activates": "arrow", "promotes": "arrow", "induces": "arrow",
+    "increases": "arrow", "enhances": "arrow", "raises": "arrow",
+    "decreases": "tbar", "reduces": "tbar", "lowers": "tbar",
     "precedes": "arrow", "produces": "arrow", "expresses": "arrow",
     "phosphorylates": "arrow_label", "modifies": "arrow_label",
     "translocates": "arrow_label", "degrades": "arrow_label",
     "inhibits": "tbar", "represses": "tbar", "blocks": "tbar",
     "binds": "line", "associates": "line", "complexes": "line",
+    "correlates": "line",
     "regulates": "arrow_gray",
     "part_of": "containment", "contains": "containment",
 }

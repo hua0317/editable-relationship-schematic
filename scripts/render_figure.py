@@ -654,6 +654,39 @@ def compute_routes(spec, pos, geom, ends, orient, y_lim, warnings):
     return routes, bypassed
 
 
+def stagger_ends(spec, pos, geom, ends, orient, step_max=2.4, gap=0.6):
+    """Give every edge its own attachment point along the node border.
+
+    Angular spreading alone lines up parallel edges from one source at almost
+    the same height; the horizontal runs then overlap into a solid bar and
+    the figure looks like it has one thick trunk.  Spreading by ordinal
+    (sorted by the other endpoint) guarantees a visible gap per edge.
+    """
+    per = {}
+    for idx, r in enumerate(spec.get("relations") or []):
+        a, b = r.get("from"), r.get("to")
+        if idx not in ends or a == b or a not in pos or b not in pos:
+            continue
+        for side, node, other in ((0, a, b), (1, b, a)):
+            key = (node, side)
+            per.setdefault(key, []).append((pos[other][1] if orient == "LR"
+                                            else pos[other][0], idx, side))
+    for (node, side), lst in per.items():
+        if len(lst) < 2:
+            continue
+        lst.sort()
+        n = len(lst)
+        size = geom[node]["h"] if orient == "LR" else geom[node]["w"]
+        step = min(step_max, max(gap, (size - 2.0) / n))
+        for k, (_o, idx, sd) in enumerate(lst):
+            p = ends[idx][sd]
+            off = (k - (n - 1) / 2.0) * step
+            if orient == "LR":
+                ends[idx][sd] = (p[0], pos[node][1] + off)
+            else:
+                ends[idx][sd] = (pos[node][0] + off, p[1])
+    return ends
+
 def draw_polyline(ax, route, color, ls, line_pt, gid, Line2D):
     xs = [p[0] for p in route]
     ys = [p[1] for p in route]
@@ -947,7 +980,6 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
     if fig is None:
         plt.rcParams.update({
             "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
-            "svg.hashsalt": "editable-relationship-schematic",
             "font.family": "sans-serif", "font.sans-serif": pre["chain"],
             "font.size": font_pt, "axes.unicode_minus": False,
             "lines.linewidth": line_pt, "axes.linewidth": line_pt,
@@ -1030,6 +1062,7 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
 
     ends = spread_endpoints(spec, pos, geom, border_point)
     orient_m = pre.get("orient", "LR")
+    ends = stagger_ends(spec, pos, geom, ends, orient_m)
     y_lim = (3.0, height_mm - pre["foot_h"] - pre["legend_h"] - 2.0)
     routes, bypassed = compute_routes(spec, pos, geom, ends, orient_m,
                                       y_lim, warnings)
@@ -1063,7 +1096,9 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
             rt = routes[idx]
             routes[idx] = [rt[0], (rt[1][0] + dx, rt[1][1]),
                            (rt[2][0] + dx, rt[2][1]), rt[3]]
-            mids.append(((rt[1][1] + rt[2][1]) / 2.0, idx))
+            mids.append(((rt[1][1] + rt[2][1]) / 2.0 + (1.8 if orient_m
+                                                       == "LR" else 0.0),
+                         idx))
         mids.sort()
         x_lab = max(routes[i][1][0] for i in lst) + 1.6
         placed = []
@@ -1370,7 +1405,6 @@ def draw_chart(spec, preset, palettes, warnings, fig=None, rect=None,
     if own_fig:
         plt.rcParams.update({
             "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
-            "svg.hashsalt": "editable-relationship-schematic",
             "font.family": "sans-serif", "font.sans-serif": chain,
             "font.size": font_pt, "axes.unicode_minus": False,
             "lines.linewidth": line_pt, "axes.linewidth": line_pt,
@@ -1520,7 +1554,6 @@ def render_panels(spec, presets, palettes, warnings):
                                      needs_cjk=spec_needs_cjk(spec))
     plt.rcParams.update({
         "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
-            "svg.hashsalt": "editable-relationship-schematic",
         "font.family": "sans-serif",
         "font.sans-serif": chain,
         "font.size": float(preset.get("font_pt", 7)),

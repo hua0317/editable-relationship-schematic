@@ -259,7 +259,19 @@ def check_export(spec_path, figdir, corpus_dirs, report_path, min_dpi=300,
         canvas = render_rep.get("canvas") or {}
         details["font_actual"] = render_rep.get("font_actual")
         for w in render_rep.get("warnings") or []:
-            warnings.append("render: %s" % w)
+            if str(w).startswith("layout ERROR: "):
+                errors.append(str(w))
+            else:
+                warnings.append("render: %s" % w)
+    audit_p = os.path.join(figdir, "layout_audit.json")
+    if os.path.isfile(audit_p):
+        audit = read_json(audit_p, default={}) or {}
+        for msg in audit.get("errors") or []:
+            if ("layout audit: " + msg) not in errors:
+                errors.append("layout audit: " + msg)
+        for msg in audit.get("warnings") or []:
+            warnings.append("layout audit: " + msg)
+        details["layout_audit"] = audit.get("stats")
     if not canvas.get("width_mm") and spec is not None:
         # fall back to the spec's own width / preset so the dpi check
         # still runs when the render report is not alongside

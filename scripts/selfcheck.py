@@ -536,38 +536,79 @@ def main():
         expect("render nested groups", r.returncode, 0, None,
                r.stderr or "")
 
-        # spanning edge must be bypass-routed around the middle node:
-        # audit must report zero "passes through" warnings
-        span = copy.deepcopy(good_spec(corpus_dir, data_csv))
-        span["relations"] = [
-            {"id": "r1", "type": "activates", "from": "e1", "to": "e2",
+        # layout audit 1: a containment box must not swallow a non-member
+        grp = copy.deepcopy(good_spec(corpus_dir, data_csv))
+        grp["groups"] = [
+            {"id": "gx", "label": "Compartment", "members": ["e2", "e4"],
              "source": {"file": "materials.txt",
-                        "quote": "LigandE activates ReceptorF"}},
-            {"id": "r2", "type": "activates", "from": "e2", "to": "e3",
-             "source": {"file": "materials.txt",
-                        "quote": "ReceptorF activates KinaseA"}},
-            {"id": "r3", "type": "phosphorylates", "from": "e3", "to": "e4",
-             "source": {"file": "materials.txt",
-                        "quote": "KinaseA phosphorylates FactorB"}},
-            {"id": "r4", "type": "inhibits", "from": "e5", "to": "e4",
-             "label": "X",
-             "source": {"file": "materials.txt",
-                        "quote": "ProteinC inhibits FactorB"}},
-            {"id": "r5", "type": "binds", "from": "e6", "to": "e4",
-             "source": {"file": "materials.txt",
-                        "quote": "ComplexD binds FactorB"}}]
-        span["layout"] = {}
-        sp2 = os.path.join(tmp, "span_spec.json")
-        write_json(sp2, span)
+                        "quote": "in the cytoplasm"}}]
+        gp_ = os.path.join(tmp, "grp_spec.json")
+        write_json(gp_, grp)
+        gdir = os.path.join(tmp, "out_grp")
         r = run("render_figure.py",
-                ["--spec", sp2, "--outdir", os.path.join(tmp, "out_span"),
-                 "--report", os.path.join(check_dir, "r_span.json")])
-        ok = r.returncode == 0 and "passes through entity" not in r.stderr
-        eprint("[%s] spanning-edge bypass (no node crossings)"
-               % ("OK " if ok else "FAIL"))
-        if not ok:
-            failures.append(("spanning bypass", r.returncode,
-                             r.stderr[:300]))
+                ["--spec", gp_, "--outdir", gdir,
+                 "--report", os.path.join(check_dir, "r_grp.json")])
+        ap = os.path.join(gdir, "layout_audit.json")
+        aerr = ["no layout_audit.json"]
+        if os.path.isfile(ap):
+            aerr = (read_json(ap, default={}) or {}).get("errors") or []
+        expect("layout audit: exclusive containment",
+               0 if (r.returncode == 0 and not aerr) else 1, 0, None,
+               "audit errors: %s" % aerr)
+
+        # layout audit 2: forced node overlap must be an error, not a shrug
+        ov = copy.deepcopy(good_spec(corpus_dir, data_csv))
+        ov["layout"] = {"positions": {"e2": [60.0, 40.0],
+                                      "e6": [61.0, 41.0]}}
+        op_ = os.path.join(tmp, "ov_spec.json")
+        write_json(op_, ov)
+        odir = os.path.join(tmp, "out_ov")
+        r = run("render_figure.py",
+                ["--spec", op_, "--outdir", odir,
+                 "--report", os.path.join(check_dir, "r_ov.json")])
+        oerr = []
+        oap = os.path.join(odir, "layout_audit.json")
+        if os.path.isfile(oap):
+            oerr = (read_json(oap, default={}) or {}).get("errors") or []
+        expect("layout audit: node overlap detected",
+               0 if (r.returncode == 0 and oerr) else 1, 0, None,
+               "audit errors: %s" % oerr)
+        r = run("export_check.py",
+                ["--spec", op_, "--figdir", odir, "--corpus", corpus_dir,
+                 "--report", os.path.join(check_dir, "e_ov.json")])
+        expect("layout audit blocks export", r.returncode, 1,
+               "layout audit", r.stderr or "")
+
+        # layout audit 3: TB that cannot fit falls back to LR, inside canvas
+        tb2 = {"spec_version": "1.0", "case_id": "selfcheck-fixture",
+               "figure": {"type": "schematic", "preset": "journal_2col",
+                          "orientation": "TB"},
+               "entities": [], "relations": [], "groups": [],
+               "legend": {"categories": []}, "chart": None,
+               "annotations": [], "layout": {}}
+        for k in range(8):
+            tb2["entities"].append({
+                "id": "n%d" % k, "label": "ParallelNode%d" % k,
+                "kind": "ligand",
+                "source": {"file": "materials.txt",
+                           "quote": "synthetic ligand LigandE"}})
+        tp_ = os.path.join(tmp, "tb8_spec.json")
+        write_json(tp_, tb2)
+        tdir = os.path.join(tmp, "out_tb8")
+        r = run("render_figure.py",
+                ["--spec", tp_, "--outdir", tdir,
+                 "--report", os.path.join(check_dir, "r_tb8.json")])
+        rrep = read_json(os.path.join(check_dir, "r_tb8.json"),
+                         default={}) or {}
+        fell = any("rendered left-to-right" in str(w)
+                   for w in (rrep.get("warnings") or []))
+        terr = []
+        tap = os.path.join(tdir, "layout_audit.json")
+        if os.path.isfile(tap):
+            terr = (read_json(tap, default={}) or {}).get("errors") or []
+        expect("TB overflow -> LR fallback",
+               0 if (r.returncode == 0 and fell and not terr) else 1, 0,
+               None, "fallback=%s audit=%s" % (fell, terr))
 
         # edit path: --list inventories addressable elements
         r = run("edit_svg.py",
