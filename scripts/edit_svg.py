@@ -221,8 +221,40 @@ def export_with_probe(svg_path, out_png, out_pdf, warnings):
     return None
 
 
+def list_elements(svg_path):
+    """Print an inventory of addressable elements (id | tag | text |
+    fill | stroke) so the agent can write ops.json against a THIRD-PARTY
+    SVG without reading the whole file."""
+    src = read_text(svg_path, default="")
+    if not src:
+        eprint("[edit] cannot read %s" % svg_path)
+        return 2
+    try:
+        root = parse_svg_preserving(src)
+    except Exception as exc:
+        eprint("[edit] cannot parse %s: %s" % (svg_path, exc))
+        return 2
+    n = 0
+    for el in root.iter():
+        if not isinstance(el.tag, str):
+            continue   # comments / processing instructions
+        elid = el.get("id")
+        tag = el.tag.split("}")[-1] if "}" in el.tag else el.tag
+        txt = (el.text or "").strip().replace("\n", " ")
+        if not elid and tag != "text":
+            continue
+        eprint("%s | %s | text='%s' | fill=%s | stroke=%s"
+               % (elid or "(no-id)", tag, txt[:60],
+                  (el.get("fill") or "")[:24],
+                  (el.get("stroke") or "")[:24]))
+        n += 1
+    eprint("[edit] %d addressable elements in %s" % (n, svg_path))
+    return 0
+
+
 def main(argv):
     svg = ops_p = out = report = export_dir = None
+    list_mode = False
     for i, a in enumerate(argv):
         if a == "--svg" and i + 1 < len(argv):
             svg = argv[i + 1]
@@ -234,9 +266,18 @@ def main(argv):
             report = argv[i + 1]
         elif a == "--export-dir" and i + 1 < len(argv):
             export_dir = argv[i + 1]
+        elif a == "--list":
+            list_mode = True
+    if list_mode:
+        if not svg:
+            eprint("usage: edit_svg.py --svg figure.svg --list")
+            return 2
+        return list_elements(svg)
     if not (svg and ops_p and out):
         eprint("usage: edit_svg.py --svg figure.svg --ops ops.json --out "
-               "edited.svg [--export-dir DIR] [--report R]")
+               "edited.svg [--export-dir DIR] [--report R]\n"
+               "       edit_svg.py --svg figure.svg --list   "
+               "# inventory element ids/texts for ops.json")
         return 2
     report = report or "/app/work/check/edit_report.json"
     warnings = []

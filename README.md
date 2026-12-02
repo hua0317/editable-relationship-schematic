@@ -22,7 +22,9 @@
 - 可选后端（脚本自动探测，缺失仅记警告）：pdftotext / PyMuPDF / pypdf
   （PDF 文本提取）；pandas（xlsx 数据表）；Pillow（TIFF 导出）；
   cairosvg / rsvg-convert / inkscape / chromium（既有 SVG 重导出）。
-- 字体：默认 DejaVu Sans（matplotlib 自带）。使用其他字体请先安装到系统；
+- 字体：默认 DejaVu Sans（matplotlib 自带）。使用其他字体请先安装到系统
+  （中文图注：`apt-get install fonts-noto-cjk` 或安装 Noto Sans CJK SC /
+  Source Han Sans / SimHei / Microsoft YaHei 任一）；
   字体缺失自动回退并在 render_report.json 记录实际字体，不静默假设。
 - 全部资源为 UTF-8 文本，无符号链接；脚本路径自定位（SKILL.md 同级 scripts/）。
 
@@ -86,7 +88,7 @@ python3 $SK/scripts/build_result.py --case /input/case.json \
 - `python3 scripts/selfcheck.py`：内置合成回归题集（正例 + 十二类负例 + 编辑
   路径），一条命令确认核对与渲染脚本行为稳定；修改脚本后必跑。
 - `templates/checklist.md`：按评分点逐项的交稿自查清单。
-- 版本：v1.0（2026-12）。维护：新增关系类型需同步更新
+- 版本：v1.2（2026-12）。维护：新增关系类型需同步更新
   `templates/visual_grammar.md`、`validate_spec.py` 词表与渲染图元三处。
 
 ## 开源与复用

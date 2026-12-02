@@ -536,6 +536,13 @@ def main():
         expect("render nested groups", r.returncode, 0, None,
                r.stderr or "")
 
+        # edit path: --list inventories addressable elements
+        r = run("edit_svg.py",
+                ["--svg", os.path.join(tmp, "out_schematic",
+                                       "figure.svg"), "--list"])
+        expect("edit_svg --list inventory", r.returncode, 0,
+               "entities/e1", r.stderr or "")
+
         # edit path: rename a label, verify preservation accounting
         ops = [{"op": "set_text",
                 "target": {"text": "FactorB"}, "value": "FactorB*",
@@ -573,6 +580,35 @@ def main():
         if not epass:
             failures.append(("export_check edited", r.returncode,
                              r.stderr[:300]))
+
+    # build_result: missing contract field -> null + uncertainty;
+    # evidence without verbatim quote must be flagged
+    case_p2 = os.path.join(tmp, "case2.json")
+    write_json(case_p2, {"case_id": "selfcheck-001",
+                         "task": "draw",
+                         "output_contract": {"editable_source": "file",
+                                             "exports": "files"}})
+    ans = {"status": "partial",
+           "result": {"editable_source": "figure/figure.svg"},
+           "evidence": [{"claim": "X activates Y",
+                         "source_file": "materials.txt"}]}
+    ans_p = os.path.join(tmp, "answers_sc.json")
+    write_json(ans_p, ans)
+    outd2 = os.path.join(tmp, "out_build")
+    r = run("build_result.py", ["--case", case_p2, "--answers", ans_p,
+                                "--outdir", outd2])
+    res2 = read_json(os.path.join(outd2, "result.json"), default={})
+    ok = r.returncode == 0 \
+        and res2.get("case_id") == "selfcheck-001" \
+        and res2.get("result", {}).get("exports") is None \
+        and any("without verbatim quote" in u
+                for u in (res2.get("uncertainties") or [])) \
+        and any("not provided" in u
+                for u in (res2.get("uncertainties") or []))
+    eprint("[%s] build_result contract+quote checks" % ("OK " if ok
+                                                        else "FAIL"))
+    if not ok:
+        failures.append(("build_result", r.returncode, r.stderr[:300]))
 
     eprint("=" * 60)
     if failures:

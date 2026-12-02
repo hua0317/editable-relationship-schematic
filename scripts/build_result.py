@@ -133,6 +133,15 @@ def build(case_path, answers_path, outdir, includes=None):
             uncertainties.append(
                 "evidence item without source locator: %s"
                 % str(ev.get("claim", ev))[:120])
+        if isinstance(ev, dict) and not ev.get("quote"):
+            uncertainties.append(
+                "evidence item without verbatim quote (traceability "
+                "incomplete): %s" % str(ev.get("claim", ev))[:120])
+    if not evidence:
+        uncertainties.append(
+            "evidence list is empty - the figure-to-source mapping "
+            "cannot be independently reviewed; fill evidence entries "
+            "with claim+source_file+quote before final delivery")
     os.makedirs(outdir, exist_ok=True)
     copied = []
     for src in includes or []:

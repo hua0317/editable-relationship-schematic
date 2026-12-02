@@ -179,8 +179,16 @@ python3 $SK/scripts/render_figure.py --spec /app/work/figure_spec.json \
 ### 5b. 保源编辑（改图任务：输入为既有 SVG 或本 Skill 的 spec）
 
 - 输入是本 Skill 的 figure_spec.json：**改 spec 重渲染**（首选，图例/布局同步）。
-- 输入是既有 SVG：把修改写成显式操作清单 `/app/work/ops.json`（set_text/set_fill/
-  set_stroke/set_font_size/translate，按元素 id 或精确文本定位，每条写 reason），再：
+- 输入是既有 SVG：先列可寻址元素清单（id | 标签 | 文本 | 填充 | 描边），
+  不要通读整个 SVG 找 id：
+
+```bash
+python3 $SK/scripts/edit_svg.py --svg /input/figure.svg --list
+```
+
+- 再把修改写成显式操作清单 `/app/work/ops.json`（set_text/set_fill/
+  set_stroke/set_font_size/translate，按元素 id 或精确文本定位，每条写
+  reason），再：
 
 ```bash
 python3 $SK/scripts/edit_svg.py --svg /input/figure.svg --ops /app/work/ops.json \
