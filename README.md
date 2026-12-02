@@ -92,5 +92,6 @@ python3 $SK/scripts/build_result.py --case /input/case.json \
 ## 开源与复用
 
 templates/ 下的图形语法、色板、期刊导出预设与 er_list 模板可脱离本
-Skill 直接复用于其他绘图流程。如需提交 GitHub 公开链接（赛题附加分项），
-在提交目录根路径放置 GITHUB_URL.txt，第一行写仓库链接即可。
+Skill 直接复用于其他绘图流程。本包开源仓库（赛题附加分项，见
+GITHUB_URL.txt，第一行为仓库链接）：
+<https://github.com/hua0317/editable-relationship-schematic>
