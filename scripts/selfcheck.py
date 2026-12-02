@@ -536,6 +536,39 @@ def main():
         expect("render nested groups", r.returncode, 0, None,
                r.stderr or "")
 
+        # spanning edge must be bypass-routed around the middle node:
+        # audit must report zero "passes through" warnings
+        span = copy.deepcopy(good_spec(corpus_dir, data_csv))
+        span["relations"] = [
+            {"id": "r1", "type": "activates", "from": "e1", "to": "e2",
+             "source": {"file": "materials.txt",
+                        "quote": "LigandE activates ReceptorF"}},
+            {"id": "r2", "type": "activates", "from": "e2", "to": "e3",
+             "source": {"file": "materials.txt",
+                        "quote": "ReceptorF activates KinaseA"}},
+            {"id": "r3", "type": "phosphorylates", "from": "e3", "to": "e4",
+             "source": {"file": "materials.txt",
+                        "quote": "KinaseA phosphorylates FactorB"}},
+            {"id": "r4", "type": "inhibits", "from": "e5", "to": "e4",
+             "label": "X",
+             "source": {"file": "materials.txt",
+                        "quote": "ProteinC inhibits FactorB"}},
+            {"id": "r5", "type": "binds", "from": "e6", "to": "e4",
+             "source": {"file": "materials.txt",
+                        "quote": "ComplexD binds FactorB"}}]
+        span["layout"] = {}
+        sp2 = os.path.join(tmp, "span_spec.json")
+        write_json(sp2, span)
+        r = run("render_figure.py",
+                ["--spec", sp2, "--outdir", os.path.join(tmp, "out_span"),
+                 "--report", os.path.join(check_dir, "r_span.json")])
+        ok = r.returncode == 0 and "passes through entity" not in r.stderr
+        eprint("[%s] spanning-edge bypass (no node crossings)"
+               % ("OK " if ok else "FAIL"))
+        if not ok:
+            failures.append(("spanning bypass", r.returncode,
+                             r.stderr[:300]))
+
         # edit path: --list inventories addressable elements
         r = run("edit_svg.py",
                 ["--svg", os.path.join(tmp, "out_schematic",

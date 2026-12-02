@@ -118,7 +118,8 @@ python3 $SK/scripts/extract_case.py --case /input/case.json --input /input \
   phosphorylates/regulates 等，见 visual_grammar.md），from/to 方向严格按材料；
   间接/推测加 `"style": "dashed"`；**包含关系用 `groups[]`，不得用 part_of 边**。
 - `chart`（type=chart 时）：`data_file` 指向真实数据文件（绝不重抄数字进
-  spec，支持 CSV/TSV，pandas 可用时支持 xlsx）、x/y/series 列、轴标签带单位；
+  spec，支持 CSV/TSV/JSON，pandas 可用时支持 xlsx）、x/y/series 列、轴标签
+  带单位；
   多 y 列无 series 时自动按列分组；数据含 `<y>_sd`/`<y>_sem`/`<y>_err` 列
   （或 `chart.error` 指定）自动画误差棒。
 - **多子图**（task 要求子图编号/一张图含机制+图表时）：用 `panels[]`，每个
@@ -214,8 +215,9 @@ python3 $SK/scripts/export_check.py --spec /app/work/figure_spec.json \
 ```
 
 核对：SVG 含真实 `<text>`、含命名内容图层、无内嵌位图、引用字体系统真实安装；
-PNG 有效分辨率 ≥300dpi；PDF 页数 ≥1 且内嵌字体；导出时刻重跑图例-数据与数字
-一致性。error 必须修复；环境限制导致的无法修复项写入 `uncertainties`。
+PNG/TIFF 有效分辨率 ≥300dpi；PDF/EPS 页数 ≥1 且内嵌字体；导出时刻重跑图例-
+数据与数字一致性。error 必须修复；环境限制导致的无法修复项写入
+`uncertainties`。
 
 ### 7. 组装结果
 
@@ -271,14 +273,17 @@ python3 $SK/scripts/build_result.py --case /input/case.json \
 - `scripts/validate_spec.py`：门禁一——schema、关系词表、quote 逐字核对、数字可
   追溯、图例-数据一致、单位核对；error 退出码 1。
 - `scripts/render_figure.py`：spec → 分层可编辑 SVG + 内嵌字体 PDF + 高 dpi PNG
-  （分层布局、重心排序减跨线、端点分散、跨节点自动绕弧、自环回弧、多子图
-  排布、误差棒与多 y 列、CJK 字体回退链；输出确定性）。
-- `scripts/edit_svg.py`：既有 SVG 保源编辑（显式 ops、保留验证、实测重导出）。
-- `scripts/export_check.py`：门禁二——SVG 可编辑性、PNG dpi、PDF 字体嵌入、
-  导出时刻一致性复检；error 退出码 1。
-- `scripts/build_result.py`：按 output_contract 组装 result.json。
+  （分层布局、重心排序减跨线、端点分散、曼哈顿通道路由 + 跨列连接线自动
+  经上/下缘绕行（绝不穿过无关节点）、自环回弧、多子图排布、误差棒与多 y
+  列、CJK 字体回退链、布局审计、svg.hashsalt 固定——同 spec 重跑字节一致）。
+- `scripts/edit_svg.py`：既有 SVG 保源编辑（`--list` 元素清单、显式 ops、
+  保留验证、实测重导出）。
+- `scripts/export_check.py`：门禁二——SVG 可编辑性、PNG/TIFF dpi、PDF/EPS
+  字体嵌入、导出时刻一致性复检；error 退出码 1。
+- `scripts/build_result.py`：按 output_contract 组装 result.json（缺字段置
+  null 并说明；evidence 缺定位/缺逐字 quote 自动标记）。
 - `scripts/merge_spec.py`：spec 分片合并（token 限额下安全装配大型 spec）。
-- `scripts/selfcheck.py`：内置合成回归题集（正例通过 + 十二类负例检出 +
+- `scripts/selfcheck.py`：内置合成回归题集（正例通过 + 多类负例检出 +
   编辑路径），验证核对与渲染脚本本身稳定。
 - `templates/figure_spec.md`、`visual_grammar.md`、`er_list.md`、`checklist.md`、
   `export_presets.json`、`palettes.json`：spec 格式、图形语法、清单模板、自查

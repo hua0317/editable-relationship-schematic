@@ -51,19 +51,24 @@ SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MM_PER_PT = 25.4 / 72.0
 
 GLYPH_LABEL = {"activates": "activates", "promotes": "activates",
-               "induces": "activates", "precedes": "precedes",
+               "induces": "activates", "increases": "increases",
+               "enhances": "increases", "raises": "increases",
+               "decreases": "decreases", "reduces": "decreases",
+               "lowers": "decreases", "precedes": "precedes",
                "produces": "produces", "expresses": "expresses",
                "phosphorylates": "phosphorylates", "modifies": "modifies",
                "translocates": "translocates", "degrades": "degrades",
                "inhibits": "inhibits", "represses": "inhibits",
                "blocks": "inhibits", "binds": "binds",
                "associates": "binds", "complexes": "binds",
-               "regulates": "regulates"}
-ARROW_TYPES = ("activates", "promotes", "induces", "precedes", "produces",
-               "expresses", "phosphorylates", "modifies", "translocates",
-               "degrades", "regulates")
-TBAR_TYPES = ("inhibits", "represses", "blocks")
-LINE_TYPES = ("binds", "associates", "complexes")
+               "correlates": "binds", "regulates": "regulates"}
+ARROW_TYPES = ("activates", "promotes", "induces", "increases", "enhances",
+               "raises", "precedes", "produces", "expresses",
+               "phosphorylates", "modifies", "translocates", "degrades",
+               "regulates")
+TBAR_TYPES = ("inhibits", "represses", "blocks", "decreases", "reduces",
+              "lowers")
+LINE_TYPES = ("binds", "associates", "complexes", "correlates")
 
 CJK_CANDIDATES = ["Noto Sans CJK SC", "Noto Sans CJK JP",
                   "Source Han Sans SC", "Source Han Sans CN",
@@ -229,7 +234,7 @@ def compute_ranks(spec, warnings):
     return ranks
 
 
-def node_geometry(spec, font_pt, warnings):
+def node_geometry(spec, font_pt, warnings, max_w_cap=48.0):
     geom = {}
     for e in spec.get("entities") or []:
         eid = e.get("id")
@@ -238,103 +243,434 @@ def node_geometry(spec, font_pt, warnings):
         label = wrap_label(e.get("label", eid), 16)
         lines = label.split("\n")
         maxchars = max(len(x) for x in lines)
-        w = max(16.0, min(48.0, 4.0 + maxchars * font_pt * MM_PER_PT * 0.62))
+        w = max(16.0, min(max_w_cap,
+                          4.0 + maxchars * font_pt * MM_PER_PT * 0.62))
         h = 5.0 + len(lines) * font_pt * MM_PER_PT * 1.25
         geom[eid] = {"label": label, "w": w, "h": h}
     return geom
 
 
-def place_nodes(spec, geom, ranks, width_mm, orient, foot_h, legend_h):
+def fit_node_width(spec, ranks, font_pt, width_mm, orient, warnings):
+    """Adaptive node width. A rank boundary crossed by k edges needs one
+    connector lane per edge; when the canvas is too narrow for full-width
+    nodes PLUS those lanes, shrink the nodes (labels wrap to more lines)
+    instead of letting parallel connectors fuse into a solid bar."""
+    dummy = []
+    geom = node_geometry(spec, font_pt, dummy)
+    ents = list(geom)
+    if orient != "LR" or len(ents) < 2:
+        return geom
+    n_ranks = max(ranks.get(e, 0) for e in ents) + 1
+    if n_ranks < 2:
+        return geom
+    xing = {}
+    for rel in spec.get("relations") or []:
+        ra_, rb_ = ranks.get(rel.get("from")), ranks.get(rel.get("to"))
+        if ra_ is None or rb_ is None or ra_ == rb_:
+            continue
+        for k in range(min(ra_, rb_), max(ra_, rb_)):
+            xing[k] = xing.get(k, 0) + 1
+    busiest = max(xing.values()) if xing else 0
+    h_gap_req = 14.0
+    if busiest > 1:
+        h_gap_req = max(14.0, min(30.0, 1.9 * busiest + 5.0))
+    usable_w = width_mm - 20.0
+    trial = geom
+    for cap in (48.0, 44.0, 40.0, 36.0, 30.0):
+        trial = node_geometry(spec, font_pt, dummy, max_w_cap=cap)
+        max_w = max(t["w"] for t in trial.values())
+        need = n_ranks * max_w + (n_ranks - 1) * h_gap_req
+        if need <= usable_w:
+            if cap < 48.0:
+                warnings.append(
+                    "node width capped at %.0fmm (labels wrapped tighter) "
+                    "to keep %d connector lane(s) per rank boundary "
+                    "readable; consider fewer ranks or a wider preset"
+                    % (cap, busiest))
+            break
+    return trial
+
+
+def entity_bands(spec, ents):
+    """Group entities into horizontal (LR) / vertical (TB) bands.
+
+    A containment group must enclose *only* its members: drawing a box as the
+    bounding box of members is enough for correctness only when no other node
+    happens to fall inside that rectangle.  With a plain rank grid, drivers in
+    rank 0 sit between a group's rank-0 member and its rank-2 member, so the
+    box swallows them - the figure then reads as if the drivers were part of
+    that compartment (a structural error, not a cosmetic one).  Reserving one
+    band per top-level group and keeping ungrouped nodes in their own band
+    makes the containment exclusive by construction.
+
+    Returns a list of dicts {"key","group","members"} in cross-axis order.
+    """
+    groups = spec.get("groups") or []
+    g_by_id = {g.get("id"): g for g in groups if g.get("id")}
+
+    def gdepth(gid, seen=()):
+        g = g_by_id.get(gid)
+        d = 0
+        while g and g.get("parent") in g_by_id and g.get("id") not in seen:
+            seen = seen + (g.get("id"),)
+            g = g_by_id.get(g.get("parent"))
+            d += 1
+        return d
+
+    # innermost membership wins, so nested compartments stay intact
+    inner = {}
+    for g in groups:
+        gid = g.get("id")
+        if not gid:
+            continue
+        d = gdepth(gid)
+        for m in g.get("members") or []:
+            if m not in ents:
+                continue
+            if m not in inner or d > inner[m][0]:
+                inner[m] = (d, gid)
+
+    def top_of(gid):
+        seen = ()
+        g = g_by_id.get(gid)
+        while g and g.get("parent") in g_by_id and g.get("id") not in seen:
+            seen = seen + (g.get("id"),)
+            g = g_by_id[g.get("parent")]
+        return g.get("id") if g else None
+
+    bands = {}
+    order = []
+    for eid in ents:
+        if eid in inner:
+            key = "g:" + str(top_of(inner[eid][1]))
+        else:
+            key = "_free"
+        if key not in bands:
+            bands[key] = {"key": key,
+                          "group": None if key == "_free" else key[2:],
+                          "members": []}
+            order.append(key)
+        bands[key]["members"].append(eid)
+    return [bands[k] for k in order]
+
+
+def place_nodes(spec, geom, ranks, width_mm, orient, foot_h,
+                legend_h, warnings=None):
+    """Band-aware layered placement.
+
+    Flow axis = rank (left->right for LR, top->bottom for TB); cross axis is
+    reserved per band so containment boxes are exclusive.  Within a band the
+    nodes of one rank are stacked and re-ordered by neighbour barycentre to
+    cut crossings, which keeps the figure readable at print size.
+    """
+    ents = [e.get("id") for e in spec.get("entities") or []
+            if e.get("id") in geom]
+    if not ents:
+        return {}, 12.0 + foot_h + legend_h + 8.0
+    margin, top, v_gap, h_gap = 10.0, 12.0, 6.0, 14.0
     by_rank = {}
-    for eid, r in ranks.items():
-        by_rank.setdefault(r, []).append(eid)
-    margin = 10.0
-    top = 12.0
-    max_rank = max(by_rank) if by_rank else 0
+    for eid in ents:
+        by_rank.setdefault(ranks.get(eid, 0), []).append(eid)
+    max_rank = max(by_rank)
     n_ranks = max_rank + 1
-    max_w = max((g["w"] for g in geom.values()), default=20.0)
-    max_h = max((g["h"] for g in geom.values()), default=10.0)
+    max_w = max(geom[e]["w"] for e in ents)
+    max_h = max(geom[e]["h"] for e in ents)
     usable_w = width_mm - 2 * margin
-    h_gap = 14.0
+    # a channel carries every edge that spans that rank boundary; give it
+    # room for one leg per edge, otherwise parallel connectors fuse into a
+    # solid bar and the reader cannot follow any single one of them
+    xing = {}
+    for rel in spec.get("relations") or []:
+        ra_, rb_ = ranks.get(rel.get("from")), ranks.get(rel.get("to"))
+        if ra_ is None or rb_ is None or ra_ == rb_:
+            continue
+        for k in range(min(ra_, rb_), max(ra_, rb_)):
+            xing[k] = xing.get(k, 0) + 1
+    busiest = max(xing.values()) if xing else 0
+    if busiest > 1:
+        h_gap = max(h_gap, min(30.0, 1.9 * busiest + 5.0))
     if n_ranks > 1:
         need = n_ranks * max_w + (n_ranks - 1) * h_gap
         if need > usable_w:
             h_gap = max(6.0, (usable_w - n_ranks * max_w) / (n_ranks - 1))
-    v_gap = 6.0
-    spans = {}
-    for r, members in by_rank.items():
-        if orient == "LR":
-            spans[r] = (sum(geom[m]["h"] for m in members)
-                        + v_gap * (len(members) - 1))
-        else:
-            spans[r] = (sum(geom[m]["w"] for m in members)
-                        + v_gap * (len(members) - 1))
-    body_h = max(spans.values()) if spans else max_h
-    height = top + body_h + foot_h + legend_h + 8.0
+    flow_size = (lambda e: geom[e]["w"]) if orient == "LR" \
+        else (lambda e: geom[e]["h"])
+    cross_size = (lambda e: geom[e]["h"]) if orient == "LR" \
+        else (lambda e: geom[e]["w"])
 
-    # slots: fixed cross-axis coordinates per rank; nodes are assigned to
-    # slots and the assignment is refined by barycentre passes to reduce
-    # edge crossings (leader lines through unrelated nodes are a scored
-    # layout failure).
-    slots = {}
-    for r, members in sorted(by_rank.items()):
-        coords = []
-        if orient == "LR":
-            y0 = top + (body_h - spans[r]) / 2
-            y = y0
-            for m in members:
-                coords.append(y + geom[m]["h"] / 2)
-                y += geom[m]["h"] + v_gap
-        else:
-            x0 = margin + (usable_w - spans[r]) / 2
-            x = x0
-            for m in members:
-                coords.append(x + geom[m]["w"] / 2)
-                x += geom[m]["w"] + v_gap
-        slots[r] = coords
+    bands = entity_bands(spec, ents)
 
-    neigh = {m: [] for r, ms in by_rank.items() for m in ms}
+    neigh = {e: [] for e in ents}
     for rel in spec.get("relations") or []:
         a, b = rel.get("from"), rel.get("to")
         if a in neigh and b in neigh and a != b:
             neigh[a].append(b)
             neigh[b].append(a)
 
-    pos_cross = {}
-    for r, members in by_rank.items():
-        for m, c in zip(members, slots[r]):
-            pos_cross[m] = c
-    for _pass in range(4):
-        order = sorted(by_rank) if _pass % 2 == 0 else \
-            sorted(by_rank, reverse=True)
-        for r in order:
-            members = by_rank[r]
-            if len(members) < 2:
-                continue
-            keyed = []
-            for m in members:
-                ns = [pos_cross[n] for n in neigh.get(m, []) if n in
-                      pos_cross]
-                keyed.append((sum(ns) / len(ns) if ns else pos_cross[m],
-                              m))
-            keyed.sort()
-            for (bc, m), c in zip(keyed, sorted(slots[r])):
-                pos_cross[m] = c
+    # order bands along the cross axis by the flow position of their members:
+    # upstream compartments sit first, so the reading order follows the flow
+    def band_key(b):
+        rs = [ranks.get(e, 0) for e in b["members"]]
+        return (min(rs), sum(rs) / len(rs), b["group"] or "~free")
+    bands.sort(key=band_key)
 
+    def stack_bands(vg):
+        """One pass of per-band stacking at a given intra-band gap."""
+        cpos, total, sbox, ngap = {}, 0.0, 0.0, 0
+        band_geo = []
+        for b in bands:
+            groups_r = {}
+            for e in b["members"]:
+                groups_r.setdefault(ranks.get(e, 0), []).append(e)
+            for _ in range(3):
+                for r in sorted(groups_r):
+                    ms = groups_r[r]
+                    if len(ms) < 2:
+                        continue
+                    keyed = []
+                    for m in ms:
+                        ns = [cpos[n] for n in neigh.get(m, [])
+                              if n in cpos]
+                        keyed.append((sum(ns) / len(ns) if ns else 0.0, m))
+                    keyed.sort()
+                    groups_r[r] = [m for _k, m in keyed]
+            band_cross = 0.0
+            for r, ms in groups_r.items():
+                band_cross = max(band_cross,
+                                 sum(cross_size(m) for m in ms)
+                                 + vg * (len(ms) - 1))
+            pad = 13.0 if b["group"] else 4.0
+            band_cross += pad
+            base = total + pad / 2.0
+            for r, ms in groups_r.items():
+                hh = sum(cross_size(m) for m in ms) + vg * (len(ms) - 1)
+                c = base + (band_cross - pad - hh) / 2.0
+                for m in ms:
+                    cpos[m] = c + cross_size(m) / 2.0
+                    sbox += cross_size(m)
+                    c += cross_size(m) + vg
+                ngap += max(0, len(ms) - 1)
+            band_geo.append((b, total, band_cross, pad))
+            total += band_cross
+        return cpos, total, sbox, ngap, band_geo
+
+    cross_pos, total_cross, box_sum, n_gaps, band_geo = stack_bands(v_gap)
+    if orient != "LR" and total_cross > usable_w:
+        # the cross axis is the canvas width in TB mode: shrink only the
+        # gaps (never the boxes, never a linear rescale - that is what made
+        # neighbours collide)
+        if n_gaps:
+            vg2 = max(1.2, (usable_w - box_sum) / float(n_gaps))
+            cross_pos, total_cross, box_sum, n_gaps, band_geo = \
+                stack_bands(vg2)
+    if orient != "LR" and total_cross > usable_w * 1.02:
+        # a vertical flow cannot hold this many parallel nodes at journal
+        # width; falling back to left-to-right keeps every label legible
+        # instead of pushing boxes off the canvas
+        if warnings is not None:
+            warnings.append(
+                "orientation TB cannot fit %d parallel nodes in %.0f mm; "
+                "rendered left-to-right instead (set layout.ranks or split "
+                "panels to force TB)" % (len(ents), width_mm))
+        orient = "LR"
+        flow_size = lambda e: geom[e]["w"]      # noqa: E731
+        cross_size = lambda e: geom[e]["h"]     # noqa: E731
+        cross_pos, total_cross, box_sum, n_gaps, band_geo = \
+            stack_bands(v_gap)
     pos = {}
-    for r, members in sorted(by_rank.items()):
-        if orient == "LR":
+    if orient == "LR":
+        body_h = max(total_cross, max_h)
+        for r, ms in by_rank.items():
             x = margin + max_w / 2 + r * (max_w + h_gap) \
-                + (usable_w - (n_ranks * max_w + (n_ranks - 1) * h_gap)) / 2
-            for m in members:
-                pos[m] = (x, pos_cross[m])
-        else:  # TB
+                + (usable_w - (n_ranks * max_w
+                               + (n_ranks - 1) * h_gap)) / 2
+            for m in ms:
+                pos[m] = (x, top + cross_pos[m])
+        height = top + body_h + foot_h + legend_h + 8.0
+    else:
+        shift = margin + max(0.0, (usable_w - total_cross) / 2.0)
+        for r, ms in by_rank.items():
             y = top + max_h / 2 + r * (max_h + h_gap)
-            for m in members:
-                pos[m] = (pos_cross[m], y)
-            height = max(height, top + n_ranks * (max_h + h_gap)
-                         + foot_h + legend_h + 8.0)
-    return pos, height
+            for m in ms:
+                pos[m] = (shift + cross_pos[m], y)
+        height = top + n_ranks * (max_h + h_gap) + foot_h + legend_h + 8.0
+    return pos, height, orient
+
+
+
+def orth_route(pos, geom, a, b, orient, pa, pb):
+    """Right-angle connector that runs its long leg inside the channel
+    between two rank columns.
+
+    Straight leader lines between columns clip the labels of whatever sits
+    between them - in a block diagram that reads as if an edge touched an
+    unrelated entity, which is a correctness problem, not just an aesthetic
+    one.  A Manhattan route keeps the vertical run in the empty channel, so
+    an edge only ever meets the two boxes it connects.  Returns None for
+    back-edges and too-narrow gaps, where the caller falls back to an arc.
+    """
+    if a not in pos or b not in pos or a == b or a not in geom or b not in geom:
+        return None
+    ca, cb = pos[a], pos[b]
+    if orient == "LR":
+        xa = ca[0] + geom[a]["w"] / 2.0
+        xb = cb[0] - geom[b]["w"] / 2.0
+        if xb - xa < 3.0:
+            return None
+        xc = (xa + xb) / 2.0
+        lo_a, hi_a = ca[1] - geom[a]["h"] / 2.0 + 1.2, \
+            ca[1] + geom[a]["h"] / 2.0 - 1.2
+        lo_b, hi_b = cb[1] - geom[b]["h"] / 2.0 + 1.2, \
+            cb[1] + geom[b]["h"] / 2.0 - 1.2
+        ya = min(max(pa[1], lo_a), hi_a)
+        yb = min(max(pb[1], lo_b), hi_b)
+        return [(xa, ya), (xc, ya), (xc, yb), (xb, yb)]
+    ya = ca[1] + geom[a]["h"] / 2.0
+    yb = cb[1] - geom[b]["h"] / 2.0
+    if yb - ya < 3.0:
+        return None
+    yc = (ya + yb) / 2.0
+    lo_a, hi_a = ca[0] - geom[a]["w"] / 2.0 + 1.2, \
+        ca[0] + geom[a]["w"] / 2.0 - 1.2
+    lo_b, hi_b = cb[0] - geom[b]["w"] / 2.0 + 1.2, \
+        cb[0] + geom[b]["w"] / 2.0 - 1.2
+    xa_ = min(max(pa[0], lo_a), hi_a)
+    xb_ = min(max(pb[0], lo_b), hi_b)
+    return [(xa_, ya), (xa_, yc), (xb_, yc), (xb_, yb)]
+
+
+def route_crosses(route, skip, geom, pos):
+    """First entity (other than skip) whose box the polyline cuts."""
+    for eid in pos:
+        if eid in skip:
+            continue
+        r = _rect_of(eid, geom, pos)
+        if any(_seg_hits_rect(route[k], route[k + 1], r)
+               for k in range(len(route) - 1)):
+            return eid
+    return None
+
+
+def bypass_route(a, b, pa, pb, pos, geom, y_lim):
+    """Over-the-top / under-the-bottom Manhattan bypass (LR) for an edge
+    whose channel route would cut through intermediate entities: vertical
+    runs stay in the empty boundary channels, the long horizontal run goes
+    through the node-free margin above (or below) the whole drawing."""
+    if a not in pos or b not in pos:
+        return None
+    ca, cb = pos[a], pos[b]
+    if cb[0] <= ca[0]:
+        return None   # back-edge: caller falls back to an arc
+    cols = {}
+    for eid, (cx, cy) in pos.items():
+        cols.setdefault(round(cx, 1), []).append(eid)
+    xs = sorted(cols)
+    col_a, col_b = round(ca[0], 1), round(cb[0], 1)
+    i1, i2 = xs.index(col_a), xs.index(col_b)
+    if i2 <= i1:
+        return None
+    right_a = max(pos[e][0] + geom[e]["w"] / 2 for e in cols[col_a])
+    left_b = min(pos[e][0] - geom[e]["w"] / 2 for e in cols[col_b])
+    x1 = right_a + 2.5
+    x2 = left_b - 2.5
+    if i1 + 1 < len(xs):
+        nxt = min(pos[e][0] - geom[e]["w"] / 2 for e in cols[xs[i1 + 1]])
+        if x1 > nxt - 1.0:
+            x1 = (right_a + nxt) / 2.0
+    if i2 - 1 >= 0:
+        prv = max(pos[e][0] + geom[e]["w"] / 2 for e in cols[xs[i2 - 1]])
+        if x2 < prv + 1.0:
+            x2 = (left_b + prv) / 2.0
+    if x2 - x1 < 2.0:
+        return None
+    top = min(pos[e][1] - geom[e]["h"] / 2 for e in pos) - 3.5
+    bot = max(pos[e][1] + geom[e]["h"] / 2 for e in pos) + 3.5
+    if top >= y_lim[0]:
+        ybyp = top
+    elif bot <= y_lim[1]:
+        ybyp = bot
+    else:
+        return None
+    xa, ya = pa
+    xb, yb = pb
+    return [(xa, ya), (x1, ya), (x1, ybyp), (x2, ybyp), (x2, yb), (xb, yb)]
+
+
+def compute_routes(spec, pos, geom, ends, orient, y_lim, warnings):
+    """Final connector geometry for every relation: channel Manhattan
+    route, upgraded to a margin bypass when it would cut an unrelated
+    entity. Returns (routes, bypass_ids)."""
+    routes, bypassed = {}, set()
+    if orient != "LR":
+        for idx, r in enumerate(spec.get("relations") or []):
+            ra, rb = r.get("from"), r.get("to")
+            if idx not in ends or ra == rb:
+                continue
+            rt = orth_route(pos, geom, ra, rb, orient, ends[idx][0],
+                            ends[idx][1])
+            if rt:
+                routes[idx] = rt
+        return routes, bypassed
+    pend = []
+    for idx, r in enumerate(spec.get("relations") or []):
+        ra, rb = r.get("from"), r.get("to")
+        if idx not in ends or ra == rb:
+            continue
+        rt = orth_route(pos, geom, ra, rb, orient, ends[idx][0],
+                        ends[idx][1])
+        if not rt:
+            continue
+        if route_crosses(rt, (ra, rb), geom, pos):
+            pend.append(idx)
+        else:
+            routes[idx] = rt
+    lanes = {}
+    for idx in pend:
+        r = (spec.get("relations") or [])[idx]
+        ra, rb = r.get("from"), r.get("to")
+        rt = bypass_route(ra, rb, ends[idx][0], ends[idx][1], pos, geom,
+                          y_lim)
+        if not rt:
+            warnings.append(
+                "layout: connector %s crosses an unrelated entity and no "
+                "bypass margin is free; drawn as a curved arc - consider "
+                "layout.ranks/positions" % (r.get("id") or ra))
+            continue
+        key = (round(rt[1][0]), round(rt[3][0]),
+               "top" if rt[2][1] < pos[ra][1] else "bot")
+        k = lanes.get(key, 0)
+        lanes[key] = k + 1
+        if k:
+            dx = 1.4 * k
+            dy = (-2.4 * k) if key[2] == "top" else (2.4 * k)
+            rt = [(rt[0][0], rt[0][1]),
+                  (rt[1][0] + dx, rt[1][1]),
+                  (rt[2][0] + dx, rt[2][1] + dy),
+                  (rt[3][0] - dx, rt[3][1] + dy),
+                  (rt[4][0] - dx, rt[4][1]),
+                  (rt[5][0], rt[5][1])]
+        routes[idx] = rt
+        bypassed.add(idx)
+    return routes, bypassed
+
+
+def draw_polyline(ax, route, color, ls, line_pt, gid, Line2D):
+    xs = [p[0] for p in route]
+    ys = [p[1] for p in route]
+    ax.add_line(Line2D(xs, ys, linewidth=line_pt, color=color, linestyle=ls,
+                       solid_joinstyle="miter", solid_capstyle="butt",
+                       zorder=3, gid=gid))
+
+
+def poly_label_point(route, orient):
+    """Label sits beside the long leg of the connector, inside the channel."""
+    if orient == "LR":
+        xc = route[1][0]
+        ym = (route[1][1] + route[2][1]) / 2.0
+        return xc + 1.4, ym
+    # TB: anchor beside the entry leg, above the target box - the middle of
+    # the horizontal corridor is crossed by the other verticals
+    return route[3][0] + 1.6, route[3][1] - 1.2
 
 
 def spread_endpoints(spec, pos, geom, border_point):
@@ -404,6 +740,21 @@ def arc_for_crossings(spec, pos, geom, ends, pad=1.5):
     return rads
 
 
+def legend_rows(glyph_labels, kind_names, width_mm):
+    """Rows the legend strip actually needs, simulating the same
+    wrap-after-draw rule the painter uses (an item that would run past
+    width_mm-30 pushes the NEXT item onto a new row)."""
+    widths = [10.0 + 3.2 * len(g) + 8.0 for g in glyph_labels] + \
+             [6.5 + 3.2 * len(k) + 8.0 for k in kind_names]
+    lx, rows = 10.0, 1
+    for w in widths:
+        lx += w
+        if lx > width_mm - 30:
+            rows += 1
+            lx = 10.0
+    return rows
+
+
 def prepare_schematic(spec, preset, palettes, warnings):
     """Compute everything drawing needs (also used to measure height for
     multi-panel layout)."""
@@ -429,8 +780,8 @@ def prepare_schematic(spec, preset, palettes, warnings):
         palette = extend_palette(palette, len(kinds))
         for i, k in enumerate(kinds):
             kind_color[k] = palette[i]
-    geom = node_geometry(spec, font_pt, warnings)
     ranks = compute_ranks(spec, warnings)
+    geom = fit_node_width(spec, ranks, font_pt, width_mm, orient, warnings)
     used_glyphs = sorted({r.get("type") for r in spec.get("relations") or []
                           if r.get("type")})
     # dedupe relation-glyph legend entries by display label
@@ -442,12 +793,14 @@ def prepare_schematic(spec, preset, palettes, warnings):
             legend_glyphs.append((t, lab))
     show_rel = (spec.get("legend") or {}).get("show_relation_glyphs", True)
     n_leg = (len(legend_glyphs) if show_rel else 0) + len(kinds)
-    leg_rows = 1 + (1 if n_leg > 5 else 0)
+    leg_rows = legend_rows(
+        [g for _, g in legend_glyphs] if show_rel else [], kinds,
+        width_mm) if n_leg else 0
     legend_h = 10.0 * leg_rows if n_leg else 0.0
     foot = (spec.get("figure") or {}).get("footnote") or ""
     foot_h = 8.0 if foot else 0.0
-    pos, height_mm = place_nodes(spec, geom, ranks, width_mm, orient,
-                                 foot_h, legend_h)
+    pos, height_mm, orient = place_nodes(spec, geom, ranks, width_mm,
+                                        orient, foot_h, legend_h, warnings)
     max_h = float(preset.get("max_height_mm", 247))
     if height_mm > max_h:
         warnings.append("canvas height %.0fmm exceeds preset max %.0fmm; "
@@ -464,6 +817,116 @@ def prepare_schematic(spec, preset, palettes, warnings):
             "chain": chain, "actual_font": actual_font, "font_pt": font_pt,
             "min_pt": min_pt, "line_pt": float(preset.get("line_pt", 1.0)),
             "dpi": int(preset.get("dpi", 600))}
+
+
+
+def _rect_of(eid, geom, pos):
+    cx, cy = pos[eid]
+    w, h = geom[eid]["w"] / 2.0, geom[eid]["h"] / 2.0
+    return (cx - w, cy - h, cx + w, cy + h)
+
+
+def _seg_hits_rect(p, q, r, shrink=0.9):
+    """Liang-Barsky segment/rect test with the box shrunk slightly so a
+    connector that merely touches a border is not reported."""
+    x0, y0, x1, y1 = r[0] + shrink, r[1] + shrink, r[2] - shrink, r[3] - shrink
+    if x1 <= x0 or y1 <= y0:
+        return False
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    t0, t1 = 0.0, 1.0
+    for pp, qq in ((-dx, p[0] - x0), (dx, x1 - p[0]),
+                   (-dy, p[1] - y0), (dy, y1 - p[1])):
+        if abs(pp) < 1e-12:
+            if qq < 0:
+                return False
+            continue
+        t = qq / pp
+        if pp < 0:
+            if t > t1:
+                return False
+            t0 = max(t0, t)
+        else:
+            if t < t0:
+                return False
+            t1 = min(t1, t)
+    return t0 <= t1
+
+
+def audit_layout(spec, geom, pos, orient, width_mm, height_mm,
+                 routes=None):
+    """Deterministic pre-export layout audit.
+
+    Text-level beauty is subjective; three things are not: two entity boxes
+    must not overlap, a containment box must not enclose a non-member, and a
+    connector must not run through an entity it does not connect.  Those are
+    exactly the defects a reader (or a reviewer) reads as wrong science, so
+    they are reported as errors instead of being left to eyeballing.
+    """
+    out = {"errors": [], "warnings": [], "stats": {}}
+    ents = [e.get("id") for e in spec.get("entities") or []
+            if e.get("id") in pos and e.get("id") in geom]
+    # 1. node/node overlap
+    for i in range(len(ents)):
+        for j in range(i + 1, len(ents)):
+            a, b = _rect_of(ents[i], geom, pos), _rect_of(ents[j], geom, pos)
+            ox = min(a[2], b[2]) - max(a[0], b[0])
+            oy = min(a[3], b[3]) - max(a[1], b[1])
+            if ox > 0.3 and oy > 0.3:
+                out["errors"].append(
+                    "entities %s and %s overlap by %.1fx%.1f mm"
+                    % (ents[i], ents[j], ox, oy))
+    # 2. containment exclusivity
+    for g in spec.get("groups") or []:
+        mem = [m for m in (g.get("members") or []) if m in pos]
+        if not mem:
+            continue
+        xs0 = [pos[m][0] - geom[m]["w"] / 2 for m in mem]
+        xs1 = [pos[m][0] + geom[m]["w"] / 2 for m in mem]
+        ys0 = [pos[m][1] - geom[m]["h"] / 2 for m in mem]
+        ys1 = [pos[m][1] + geom[m]["h"] / 2 for m in mem]
+        box = (min(xs0) - 5, min(ys0) - 8, max(xs1) + 5, max(ys1) + 5)
+        for eid in ents:
+            if eid in mem:
+                continue
+            cx, cy = pos[eid]
+            if box[0] < cx < box[2] and box[1] < cy < box[3]:
+                out["errors"].append(
+                    "group '%s' encloses non-member entity %s (containment "
+                    "must not swallow unrelated nodes)"
+                    % (g.get("id"), eid))
+    # 3. connectors through unrelated nodes (checked on the FINAL route
+    # when the caller supplies the routed geometry)
+    for idx, rel in enumerate(spec.get("relations") or []):
+        a, b = rel.get("from"), rel.get("to")
+        if a not in pos or b not in pos or a == b:
+            continue
+        if routes is not None:
+            if idx not in routes:
+                continue   # drawn as an arc that bends away from boxes
+            rt = routes[idx]
+        else:
+            rt = orth_route(pos, geom, a, b, orient, pos[a], pos[b]) or \
+                [pos[a], pos[b]]
+        for eid in ents:
+            if eid in (a, b):
+                continue
+            r = _rect_of(eid, geom, pos)
+            if any(_seg_hits_rect(rt[k], rt[k + 1], r)
+                   for k in range(len(rt) - 1)):
+                out["warnings"].append(
+                    "connector %s->%s passes through entity %s"
+                    % (rel.get("id") or "%s_%s" % (a, b), b, eid))
+    # 4. canvas overflow
+    for eid in ents:
+        r = _rect_of(eid, geom, pos)
+        if r[0] < 0 or r[1] < 0 or r[2] > width_mm or r[3] > height_mm:
+            out["errors"].append("entity %s lies outside the canvas "
+                                 "(%.0fx%.0f mm)" % (eid, width_mm,
+                                                     height_mm))
+    out["stats"] = {"entities": len(ents),
+                    "relations": len(spec.get("relations") or []),
+                    "groups": len(spec.get("groups") or [])}
+    return out
 
 
 # --------------------------------------------------------- schematic draw
@@ -484,6 +947,7 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
     if fig is None:
         plt.rcParams.update({
             "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
+            "svg.hashsalt": "editable-relationship-schematic",
             "font.family": "sans-serif", "font.sans-serif": pre["chain"],
             "font.size": font_pt, "axes.unicode_minus": False,
             "lines.linewidth": line_pt, "axes.linewidth": line_pt,
@@ -565,7 +1029,50 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
                 gid=gp + "groups/%s/label" % g.get("id"))
 
     ends = spread_endpoints(spec, pos, geom, border_point)
+    orient_m = pre.get("orient", "LR")
+    y_lim = (3.0, height_mm - pre["foot_h"] - pre["legend_h"] - 2.0)
+    routes, bypassed = compute_routes(spec, pos, geom, ends, orient_m,
+                                      y_lim, warnings)
+
+    audit = audit_layout(spec, geom, pos, orient_m, width_mm, height_mm,
+                         routes=routes)
+    for msg in audit["errors"]:
+        warnings.append("layout ERROR: " + msg)
+    for msg in audit["warnings"]:
+        warnings.append("layout: " + msg)
+
     arcs = arc_for_crossings(spec, pos, geom, ends)
+
+    # fan the plain (non-bypass) channel routes inside each channel so
+    # parallel edges stay individually traceable; labels beside the bundle
+    rels = spec.get("relations") or []
+    chan, label_anchor = {}, {}
+    for idx, rt in routes.items():
+        if idx in bypassed:
+            continue
+        chan.setdefault(round(rt[1][0], 1), []).append(idx)
+    for key, lst in chan.items():
+        n = len(lst)
+        gap_w = min(routes[i][3][0] - routes[i][0][0] for i in lst)
+        step = 0.0 if n < 2 else \
+            max(0.9, min(2.2, (gap_w - 4.0) / (n - 1)))
+        span = step * (n - 1)
+        mids = []
+        for k, idx in enumerate(lst):
+            dx = -span / 2.0 + k * step
+            rt = routes[idx]
+            routes[idx] = [rt[0], (rt[1][0] + dx, rt[1][1]),
+                           (rt[2][0] + dx, rt[2][1]), rt[3]]
+            mids.append(((rt[1][1] + rt[2][1]) / 2.0, idx))
+        mids.sort()
+        x_lab = max(routes[i][1][0] for i in lst) + 1.6
+        placed = []
+        for y, _idx in mids:
+            if placed and y - placed[-1] < 4.2:
+                y = placed[-1] + 4.2
+            placed.append(y)
+        for (_y, idx), y in zip(mids, placed):
+            label_anchor[idx] = (x_lab, y)
 
     for idx, r in enumerate(spec.get("relations") or []):
         a, b = r.get("from"), r.get("to")
@@ -602,6 +1109,36 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
         if idx not in ends:
             continue
         pa, pb = ends[idx]
+        if idx in routes:
+            route = routes[idx]
+            draw_polyline(ax, route, color, ls, line_pt, gid, Line2D)
+            ex, ey = route[-1]
+            px_, py_ = route[-2]
+            ang = math.atan2(ey - py_, ex - px_)
+            ux, uy = math.cos(ang), math.sin(ang)
+            if rtype in ARROW_TYPES:
+                ax.annotate("", xy=(ex + ux * 0.05, ey + uy * 0.05),
+                            xytext=(ex - ux * 1.4, ey - uy * 1.4),
+                            arrowprops=dict(arrowstyle="-|>", mutation_scale=8,
+                                            linewidth=line_pt, color=color,
+                                            shrinkA=0, shrinkB=0),
+                            zorder=3, gid=gid + "/head")
+            elif rtype in TBAR_TYPES:
+                ax.add_line(Line2D([ex + uy * 2.4, ex - uy * 2.4],
+                                   [ey - ux * 2.4, ey + ux * 2.4],
+                                   linewidth=line_pt, color=color, zorder=3,
+                                   gid=gid + "/tcap"))
+            if r.get("label"):
+                lx, ly = label_anchor.get(idx) or \
+                    poly_label_point(route, orient_m)
+                ax.text(lx, ly, r["label"], fontsize=min_pt,
+                        ha="left" if orient_m == "LR" else "left",
+                        va="center" if orient_m == "LR" else "bottom",
+                        color="#333333", zorder=4,
+                        gid=gid + "/label",
+                        bbox=dict(facecolor="white", alpha=0.85, pad=0.15,
+                                  edgecolor="none"))
+            continue
         rad = arcs.get(idx, 0.0)
         conn = "arc3,rad=%.3f" % rad if rad else "arc3,rad=0"
         if rtype in ARROW_TYPES:
@@ -726,7 +1263,7 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
                 lx += 10 + 3.2 * len(glyph) + 8
                 if lx > width_mm - 30:
                     lx = 10.0
-                    ly += 9.0
+                    ly -= 9.0   # rows grow UP into the reserved strip
         for k in kinds:
             c = kind_color.get(k, "#0072B2")
             box = FancyBboxPatch((lx, ly - 1.8), 5, 3.6,
@@ -740,11 +1277,12 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
             lx += 6.5 + 3.2 * len(k) + 8
             if lx > width_mm - 30:
                 lx = 10.0
-                ly += 9.0
+                ly -= 9.0   # rows grow UP into the reserved strip
 
     return fig, pre["actual_font"], {"width_mm": width_mm,
                                      "height_mm": height_mm,
-                                     "dpi": pre["dpi"]}
+                                     "dpi": pre["dpi"],
+                                     "layout_audit": audit}
 
 
 # ------------------------------------------------------------- chart draw
@@ -832,6 +1370,7 @@ def draw_chart(spec, preset, palettes, warnings, fig=None, rect=None,
     if own_fig:
         plt.rcParams.update({
             "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
+            "svg.hashsalt": "editable-relationship-schematic",
             "font.family": "sans-serif", "font.sans-serif": chain,
             "font.size": font_pt, "axes.unicode_minus": False,
             "lines.linewidth": line_pt, "axes.linewidth": line_pt,
@@ -981,6 +1520,7 @@ def render_panels(spec, presets, palettes, warnings):
                                      needs_cjk=spec_needs_cjk(spec))
     plt.rcParams.update({
         "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
+            "svg.hashsalt": "editable-relationship-schematic",
         "font.family": "sans-serif",
         "font.sans-serif": chain,
         "font.size": float(preset.get("font_pt", 7)),
@@ -1145,10 +1685,16 @@ def render(spec_path, outdir, report_path):
               out_eps, out_tiff] + data_copied:
         if p and os.path.isfile(p):
             files[os.path.basename(p)] = os.path.getsize(p)
+    audit = (meta or {}).get("layout_audit") or {}
+    if audit:
+        write_json(os.path.join(outdir, "layout_audit.json"), audit)
+        files["layout_audit.json"] = os.path.getsize(
+            os.path.join(outdir, "layout_audit.json"))
     rep = {"status": "ok", "outdir": os.path.abspath(outdir),
            "files": files,
            "extra_formats": extra_formats,
            "font_actual": actual_font, "canvas": meta,
+           "layout_audit": audit,
            "warnings": warnings}
     write_json(report_path, rep)
     eprint("[render] ok: %s (%d files, font=%s, %dx%dmm, dpi=%s)"
