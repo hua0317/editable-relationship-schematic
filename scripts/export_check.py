@@ -318,6 +318,15 @@ def check_export(spec_path, figdir, corpus_dirs, report_path, min_dpi=300,
         eprint("  ERROR: %s" % e)
     for w in warnings:
         eprint("  WARNING: %s" % w)
+    if errors:
+        eprint("[next] 按上方 ERROR 修正（spec/布局/字体/dpi）后从 "
+               "render_figure.py 重跑，再复检")
+    else:
+        eprint("[next] 填 /app/work/answers.json（evidence 每条含 "
+               "claim+source_file+quote）-> python3 scripts/"
+               "build_result.py --case /input/case.json --answers "
+               "/app/work/answers.json --outdir /app/output "
+               "--include /app/work/er_list.md")
     return 1 if errors else 0
 
 

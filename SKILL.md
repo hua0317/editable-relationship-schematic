@@ -14,6 +14,35 @@ description: >-
 
 # 可编辑科研示意图生成与编辑（抽取与核对分离）
 
+## 命令速览（时间紧时先按此顺序跑通，细节再回查下文）
+
+每个脚本运行完会打印 `[next]` 提示下一步命令；按提示走即可。新建/修改
+任务从第 1 步开始；**改已有 SVG 图（源保留编辑）直接看第 5b 步**。
+
+```bash
+SK=/skills/weekly-skill
+# 1 清点材料+抽取PDF文本+生成骨架（含兜底 stub result.json）
+python3 $SK/scripts/extract_case.py --case /input/case.json --input /input \
+  --outdir /app/work/parsed --workdir /app/work --output /app/output
+# 2 人工核读：填 /app/work/er_list.md（每条带逐字 quote）
+# 3 填 /app/work/figure_spec.json（大 spec 用 spec_parts/ 分片 + merge_spec.py）
+# 4 门禁1（error 必须清零才能往下）
+python3 $SK/scripts/validate_spec.py --spec /app/work/figure_spec.json \
+  --corpus /app/work/parsed --corpus /input \
+  --report /app/work/check/validate_report.json
+# 5 渲染（SVG/PDF/PNG/EPS/TIFF + figure_spec.json 副本）
+python3 $SK/scripts/render_figure.py --spec /app/work/figure_spec.json \
+  --outdir /app/output/figure --report /app/work/check/render_report.json
+# 6 门禁2（导出合规 + 内容复核）
+python3 $SK/scripts/export_check.py --spec /app/work/figure_spec.json \
+  --figdir /app/output/figure --corpus /app/work/parsed --corpus /input \
+  --report /app/work/check/export_report.json
+# 7 组装结果（骨架已预生成，只填内容）
+python3 $SK/scripts/build_result.py --case /input/case.json \
+  --answers /app/work/answers.json --outdir /app/output \
+  --include /app/work/er_list.md
+```
+
 ## 用途与触发条件
 
 当任务提供科研材料（论文 PDF/文本、机制描述、数据表、草图或既有 SVG）并要求**生成或
@@ -186,7 +215,12 @@ PNG 有效分辨率 ≥300dpi；PDF 页数 ≥1 且内嵌字体；导出时刻�
 已就位）：`result` 放 output_contract 字段（字段名照抄 case.json），
 `evidence` 放关键图面元素的来源定位（claim+source_file+quote），
 `sources`/`uncertainties`/`human_confirm`/`change_log` 如实填写。长文本一律
-`"@file:/path"` 引用，由脚本内联，不手工嵌 JSON：
+`"@file:/path"` 引用，由脚本内联，不手工嵌 JSON。
+
+**骨架只示意结构，不是答案**：其中所有占位路径、占位层名、示例值都必须
+替换为本案真实产物与真实内容；`evidence` 每条必须 claim+source_file+quote
+三要素齐备且 quote 在材料中逐字可核。评审会核验可追溯性与"是否真实派生
+自本案材料"——占位残留或笼统描述等同于未交付。
 
 ```bash
 python3 $SK/scripts/build_result.py --case /input/case.json \

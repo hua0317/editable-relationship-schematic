@@ -378,6 +378,12 @@ def main(argv):
            % (case_id, len(materials), len(pdf_texts), len(warnings)))
     for w in warnings:
         eprint("  WARNING: %s" % w)
+    eprint("[next] 读 parsed/summary.json 与任务文本 -> 填 /app/work/"
+           "er_list.md 与 figure_spec.json（大 spec 用 spec_parts/ 分片 + "
+           "merge_spec.py）-> python3 scripts/validate_spec.py --spec "
+           "/app/work/figure_spec.json --corpus /app/work/parsed "
+           "--corpus /input --report /app/work/check/"
+           "validate_report.json")
     return 0
 
 

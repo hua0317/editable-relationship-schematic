@@ -508,6 +508,12 @@ def validate(spec_path, corpus_dirs, report_path):
         eprint("  ERROR: %s" % e_)
     for w in warnings:
         eprint("  WARNING: %s" % w)
+    if errors:
+        eprint("[next] 按上方 ERROR 修正 figure_spec.json 后重跑本门禁")
+    else:
+        eprint("[next] python3 scripts/render_figure.py --spec "
+               "/app/work/figure_spec.json --outdir /app/output/figure "
+               "--report /app/work/check/render_report.json")
     return 1 if errors else 0
 
 

@@ -1157,6 +1157,11 @@ def render(spec_path, outdir, report_path):
               meta.get("dpi")))
     for w in warnings:
         eprint("  WARNING: %s" % w)
+    eprint("[next] 打开 figure.png 目检（文字/连线/分组/图例），必要时改 "
+           "spec 重渲染 -> python3 scripts/export_check.py --spec "
+           "/app/work/figure_spec.json --figdir /app/output/figure "
+           "--corpus /app/work/parsed --corpus /input --report "
+           "/app/work/check/export_report.json")
     return 0
 
 
