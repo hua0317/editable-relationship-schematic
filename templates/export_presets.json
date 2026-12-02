@@ -1,0 +1,60 @@
+{
+  "comment": "Journal/template export presets for render_figure.py. width_mm follows common journal column widths; font sizes follow typical figure guidelines (min 5 pt at final size); dpi >= 300 for raster exports. Fonts fall back to DejaVu Sans when the requested family is not installed, and the fallback is recorded in render_report.json.",
+  "presets": {
+    "journal_1col": {
+      "width_mm": 89,
+      "max_height_mm": 247,
+      "font_family": "DejaVu Sans",
+      "font_pt": 7,
+      "min_font_pt": 5,
+      "line_pt": 1.0,
+      "dpi": 600,
+      "palette": "okabe_ito",
+      "note": "single column (Nature 89 mm, Science ~86 mm class)"
+    },
+    "journal_2col": {
+      "width_mm": 183,
+      "max_height_mm": 247,
+      "font_family": "DejaVu Sans",
+      "font_pt": 7,
+      "min_font_pt": 5,
+      "line_pt": 1.0,
+      "dpi": 600,
+      "palette": "okabe_ito",
+      "note": "double column (Nature 183 mm class)"
+    },
+    "journal_15col": {
+      "width_mm": 120,
+      "max_height_mm": 247,
+      "font_family": "DejaVu Sans",
+      "font_pt": 7,
+      "min_font_pt": 5,
+      "line_pt": 1.0,
+      "dpi": 600,
+      "palette": "okabe_ito",
+      "note": "1.5 column (Elsevier/Wiley common)"
+    },
+    "slide": {
+      "width_mm": 240,
+      "max_height_mm": 135,
+      "font_family": "DejaVu Sans",
+      "font_pt": 12,
+      "min_font_pt": 9,
+      "line_pt": 1.5,
+      "dpi": 300,
+      "palette": "okabe_ito",
+      "note": "presentation / defense slide canvas"
+    },
+    "grayscale_safe": {
+      "width_mm": 89,
+      "max_height_mm": 247,
+      "font_family": "DejaVu Sans",
+      "font_pt": 7,
+      "min_font_pt": 5,
+      "line_pt": 1.0,
+      "dpi": 600,
+      "palette": "tol_muted",
+      "note": "print-friendly muted palette preset"
+    }
+  }
+}
