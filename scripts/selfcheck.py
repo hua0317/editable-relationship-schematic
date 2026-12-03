@@ -574,6 +574,40 @@ def main():
             failures.append(("spanning bypass", r.returncode,
                              r.stderr[:300]))
 
+        # chart key aliases accepted (x_label/y_label -> xlabel/ylabel)
+        ac = chart_spec(data_csv)
+        ac["chart"]["x_label"] = ac["chart"].pop("xlabel")
+        ac["chart"]["y_label"] = ac["chart"].pop("ylabel")
+        ap = os.path.join(tmp, "alias_chart.json")
+        write_json(ap, ac)
+        r = run("validate_spec.py", ["--spec", ap, "--corpus", corpus_dir,
+                                     "--report",
+                                     os.path.join(check_dir,
+                                                  "v_alias.json")])
+        ok = r.returncode == 0 and "alias of" in r.stderr
+        eprint("[%s] chart key aliases accepted with warning"
+               % ("OK " if ok else "FAIL"))
+        if not ok:
+            failures.append(("chart aliases", r.returncode,
+                             r.stderr[:300]))
+
+        # narrow canvas: LR must flip to TB / widen, never off-canvas
+        narrow = copy.deepcopy(good_spec(corpus_dir, data_csv))
+        narrow["figure"]["preset"] = "journal_1col"
+        narrow["figure"]["orientation"] = "LR"
+        np2 = os.path.join(tmp, "narrow_spec.json")
+        write_json(np2, narrow)
+        r = run("render_figure.py",
+                ["--spec", np2, "--outdir",
+                 os.path.join(tmp, "out_narrow"),
+                 "--report", os.path.join(check_dir, "r_narrow.json")])
+        ok = r.returncode == 0 and "outside the canvas" not in r.stderr
+        eprint("[%s] narrow canvas: no off-canvas entities"
+               % ("OK " if ok else "FAIL"))
+        if not ok:
+            failures.append(("narrow canvas", r.returncode,
+                             r.stderr[:300]))
+
         # edit path: --list inventories addressable elements
         r = run("edit_svg.py",
                 ["--svg", os.path.join(tmp, "out_schematic",

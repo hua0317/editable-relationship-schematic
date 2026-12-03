@@ -45,7 +45,7 @@ import textwrap
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (eprint, read_json, read_text, sha1_text, write_json,
                     write_text)
-from validate_spec import find_data_file, read_table
+from validate_spec import find_data_file, normalize_chart, read_table
 
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MM_PER_PT = 25.4 / 72.0
@@ -1364,7 +1364,7 @@ def draw_chart(spec, preset, palettes, warnings, fig=None, rect=None,
     height_mm = float((spec.get("figure") or {}).get("height_mm")
                       or width_mm * 0.68)
     gp = gid_prefix
-    chart = spec.get("chart") or {}
+    chart = normalize_chart(spec.get("chart") or {})
     spec_dir = os.path.dirname(os.path.abspath(
         chart.get("__spec_path", ""))) if chart.get("__spec_path") else None
     df = chart.get("data_file")

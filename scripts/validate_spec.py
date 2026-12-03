@@ -107,8 +107,38 @@ def corpus_numbers(global_text):
     return vals
 
 
+CHART_ALIASES = {
+    "data_file": ("data", "datafile", "file"),
+    "xlabel": ("x_label", "xLabel"),
+    "ylabel": ("y_label", "yLabel"),
+    "series": ("series_col", "group", "group_by"),
+    "kind": ("chart_type",),
+}
+
+
+def normalize_chart(chart, warnings=None, where="chart"):
+    """Accept common key aliases (harness agents occasionally misremember
+    the canonical names) so a small schema drift does not silently drop
+    axis labels or the data binding; canonical names per figure_spec.md."""
+    if not isinstance(chart, dict):
+        return chart
+    out = dict(chart)
+    for canon, aliases in CHART_ALIASES.items():
+        if out.get(canon) in (None, ""):
+            for a in aliases:
+                if out.get(a) not in (None, ""):
+                    out[canon] = out.pop(a)
+                    if warnings is not None:
+                        warnings.append(
+                            "%s: key '%s' accepted as alias of '%s' "
+                            "(canonical name per templates/figure_spec.md)"
+                            % (where, a, canon))
+                    break
+    return out
+
+
 def find_data_file(spec, spec_dir):
-    chart = spec.get("chart") or {}
+    chart = normalize_chart(spec.get("chart") or {})
     df = chart.get("data_file")
     if not df:
         return None
@@ -320,7 +350,8 @@ def _validate_unit(unit, spec_dir, prefix, global_text, file_texts,
     groups = unit.get("groups") or []
     annotations = unit.get("annotations") or []
     legend = unit.get("legend") or {}
-    chart = unit.get("chart") or {}
+    chart = normalize_chart(unit.get("chart") or {}, warnings,
+                            where="chart")
 
     ids = set()
     for e in entities:
