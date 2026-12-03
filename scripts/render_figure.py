@@ -366,7 +366,7 @@ def place_nodes(spec, geom, ranks, width_mm, orient, foot_h,
     ents = [e.get("id") for e in spec.get("entities") or []
             if e.get("id") in geom]
     if not ents:
-        return {}, 12.0 + foot_h + legend_h + 8.0
+        return {}, 12.0 + foot_h + legend_h + 8.0, "LR", width_mm
     margin, top, v_gap, h_gap = 10.0, 12.0, 6.0, 14.0
     by_rank = {}
     for eid in ents:
@@ -393,6 +393,20 @@ def place_nodes(spec, geom, ranks, width_mm, orient, foot_h,
         need = n_ranks * max_w + (n_ranks - 1) * h_gap
         if need > usable_w:
             h_gap = max(6.0, (usable_w - n_ranks * max_w) / (n_ranks - 1))
+    if orient == "LR" and n_ranks > 1 and \
+            n_ranks * max_w + (n_ranks - 1) * 6.0 > usable_w:
+        # even at the minimum channel gap the ranks cannot fit the width:
+        # boxes would land OFF the canvas (the worst outcome - invisible
+        # nodes).  A tall top-to-bottom flow always fits the width, so
+        # flip orientation and warn; exceeding max_height is the lesser
+        # evil and is reported separately.
+        if warnings is not None:
+            warnings.append(
+                "orientation LR cannot fit %d ranks in %.0f mm width; "
+                "rendered top-to-bottom instead (all entities stay on "
+                "canvas; use a wider preset or split panels to force LR)"
+                % (n_ranks, width_mm))
+        orient = "TB"
     flow_size = (lambda e: geom[e]["w"]) if orient == "LR" \
         else (lambda e: geom[e]["h"])
     cross_size = (lambda e: geom[e]["h"]) if orient == "LR" \
@@ -463,20 +477,22 @@ def place_nodes(spec, geom, ranks, width_mm, orient, foot_h,
             vg2 = max(1.2, (usable_w - box_sum) / float(n_gaps))
             cross_pos, total_cross, box_sum, n_gaps, band_geo = \
                 stack_bands(vg2)
+    width_used = width_mm
     if orient != "LR" and total_cross > usable_w * 1.02:
-        # a vertical flow cannot hold this many parallel nodes at journal
-        # width; falling back to left-to-right keeps every label legible
-        # instead of pushing boxes off the canvas
-        if warnings is not None:
-            warnings.append(
-                "orientation TB cannot fit %d parallel nodes in %.0f mm; "
-                "rendered left-to-right instead (set layout.ranks or split "
-                "panels to force TB)" % (len(ents), width_mm))
-        orient = "LR"
-        flow_size = lambda e: geom[e]["w"]      # noqa: E731
-        cross_size = lambda e: geom[e]["h"]     # noqa: E731
+        # even gap-shrunk TB packing exceeds the preset width.  Falling
+        # back to LR would push boxes off the canvas (invisible nodes =
+        # failed figure); widening the canvas keeps every entity visible
+        # and reviewable - the width violation is reported honestly.
         cross_pos, total_cross, box_sum, n_gaps, band_geo = \
             stack_bands(v_gap)
+        width_used = 2 * margin + total_cross
+        usable_w = width_used - 2 * margin
+        if warnings is not None:
+            warnings.append(
+                "canvas widened to %.0f mm (preset %.0f mm) to keep all "
+                "%d entities on canvas; choose a wider preset or split "
+                "panels for journal-width compliance"
+                % (width_used, width_mm, len(ents)))
     pos = {}
     if orient == "LR":
         body_h = max(total_cross, max_h)
@@ -494,7 +510,7 @@ def place_nodes(spec, geom, ranks, width_mm, orient, foot_h,
             for m in ms:
                 pos[m] = (shift + cross_pos[m], y)
         height = top + n_ranks * (max_h + h_gap) + foot_h + legend_h + 8.0
-    return pos, height, orient
+    return pos, height, orient, width_used
 
 
 
@@ -551,66 +567,74 @@ def route_crosses(route, skip, geom, pos):
     return None
 
 
-def bypass_route(a, b, pa, pb, pos, geom, y_lim):
-    """Over-the-top / under-the-bottom Manhattan bypass (LR) for an edge
-    whose channel route would cut through intermediate entities: vertical
-    runs stay in the empty boundary channels, the long horizontal run goes
-    through the node-free margin above (or below) the whole drawing."""
+def bypass_route(a, b, pa, pb, pos, geom, margin_lim, orient="LR"):
+    """Margin Manhattan bypass for an edge whose channel route would cut
+    through intermediate entities. LR: vertical runs stay in the empty
+    boundary channels, the long horizontal run goes through the node-free
+    margin above/below the drawing. TB: mirrored (margin left/right)."""
     if a not in pos or b not in pos:
         return None
     ca, cb = pos[a], pos[b]
-    if cb[0] <= ca[0]:
+    flo = 0 if orient == "LR" else 1     # flow axis index
+    crs = 1 - flo
+    if cb[flo] <= ca[flo]:
         return None   # back-edge: caller falls back to an arc
-    cols = {}
-    for eid, (cx, cy) in pos.items():
-        cols.setdefault(round(cx, 1), []).append(eid)
-    xs = sorted(cols)
-    col_a, col_b = round(ca[0], 1), round(cb[0], 1)
-    i1, i2 = xs.index(col_a), xs.index(col_b)
+    lanes = {}
+    for eid, c in pos.items():
+        lanes.setdefault(round(c[flo], 1), []).append(eid)
+    xs = sorted(lanes)
+    la, lb = round(ca[flo], 1), round(cb[flo], 1)
+    i1, i2 = xs.index(la), xs.index(lb)
     if i2 <= i1:
         return None
-    right_a = max(pos[e][0] + geom[e]["w"] / 2 for e in cols[col_a])
-    left_b = min(pos[e][0] - geom[e]["w"] / 2 for e in cols[col_b])
-    x1 = right_a + 2.5
-    x2 = left_b - 2.5
+
+    def ext(e, sign):   # flow-axis extent of a node box
+        g = geom[e]
+        half = (g["w"] if orient == "LR" else g["h"]) / 2.0
+        return pos[e][flo] + sign * half
+
+    def cext(e, sign):  # cross-axis extent
+        g = geom[e]
+        half = (g["h"] if orient == "LR" else g["w"]) / 2.0
+        return pos[e][crs] + sign * half
+
+    f1 = max(ext(e, +1) for e in lanes[la]) + 2.5
+    f2 = min(ext(e, -1) for e in lanes[lb]) - 2.5
     if i1 + 1 < len(xs):
-        nxt = min(pos[e][0] - geom[e]["w"] / 2 for e in cols[xs[i1 + 1]])
-        if x1 > nxt - 1.0:
-            x1 = (right_a + nxt) / 2.0
+        nxt = min(ext(e, -1) for e in lanes[xs[i1 + 1]])
+        if f1 > nxt - 1.0:
+            f1 = (max(ext(e, +1) for e in lanes[la]) + nxt) / 2.0
     if i2 - 1 >= 0:
-        prv = max(pos[e][0] + geom[e]["w"] / 2 for e in cols[xs[i2 - 1]])
-        if x2 < prv + 1.0:
-            x2 = (left_b + prv) / 2.0
-    if x2 - x1 < 2.0:
+        prv = max(ext(e, +1) for e in lanes[xs[i2 - 1]])
+        if f2 < prv + 1.0:
+            f2 = (min(ext(e, -1) for e in lanes[lb]) + prv) / 2.0
+    if f2 - f1 < 2.0:
         return None
-    top = min(pos[e][1] - geom[e]["h"] / 2 for e in pos) - 3.5
-    bot = max(pos[e][1] + geom[e]["h"] / 2 for e in pos) + 3.5
-    if top >= y_lim[0]:
-        ybyp = top
-    elif bot <= y_lim[1]:
-        ybyp = bot
+    lo = min(cext(e, -1) for e in pos) - 3.5
+    hi = max(cext(e, +1) for e in pos) + 3.5
+    if lo >= margin_lim[0]:
+        cbyp, side = lo, "near"
+    elif hi <= margin_lim[1]:
+        cbyp, side = hi, "far"
     else:
         return None
+    if orient == "LR":
+        xa, ya = pa
+        xb, yb = pb
+        return [(xa, ya), (f1, ya), (f1, cbyp), (f2, cbyp), (f2, yb),
+                (xb, yb)], side
     xa, ya = pa
     xb, yb = pb
-    return [(xa, ya), (x1, ya), (x1, ybyp), (x2, ybyp), (x2, yb), (xb, yb)]
+    return [(xa, ya), (xa, f1), (cbyp, f1), (cbyp, f2), (xb, f2),
+            (xb, yb)], side
 
 
-def compute_routes(spec, pos, geom, ends, orient, y_lim, warnings):
+def compute_routes(spec, pos, geom, ends, orient, y_lim, warnings,
+                   x_lim=None):
     """Final connector geometry for every relation: channel Manhattan
     route, upgraded to a margin bypass when it would cut an unrelated
     entity. Returns (routes, bypass_ids)."""
     routes, bypassed = {}, set()
-    if orient != "LR":
-        for idx, r in enumerate(spec.get("relations") or []):
-            ra, rb = r.get("from"), r.get("to")
-            if idx not in ends or ra == rb:
-                continue
-            rt = orth_route(pos, geom, ra, rb, orient, ends[idx][0],
-                            ends[idx][1])
-            if rt:
-                routes[idx] = rt
-        return routes, bypassed
     pend = []
     for idx, r in enumerate(spec.get("relations") or []):
         ra, rb = r.get("from"), r.get("to")
@@ -628,64 +652,43 @@ def compute_routes(spec, pos, geom, ends, orient, y_lim, warnings):
     for idx in pend:
         r = (spec.get("relations") or [])[idx]
         ra, rb = r.get("from"), r.get("to")
-        rt = bypass_route(ra, rb, ends[idx][0], ends[idx][1], pos, geom,
-                          y_lim)
-        if not rt:
+        lim = y_lim if orient == "LR" else (x_lim or (3.0, 1e9))
+        got = bypass_route(ra, rb, ends[idx][0], ends[idx][1], pos, geom,
+                           lim, orient=orient)
+        if not got:
             warnings.append(
                 "layout: connector %s crosses an unrelated entity and no "
                 "bypass margin is free; drawn as a curved arc - consider "
                 "layout.ranks/positions" % (r.get("id") or ra))
             continue
-        key = (round(rt[1][0]), round(rt[3][0]),
-               "top" if rt[2][1] < pos[ra][1] else "bot")
+        rt, side = got
+        key = (round(rt[1][0] if orient == "LR" else rt[1][1]),
+               round(rt[3][0] if orient == "LR" else rt[3][1]), side)
         k = lanes.get(key, 0)
         lanes[key] = k + 1
         if k:
-            dx = 1.4 * k
-            dy = (-2.4 * k) if key[2] == "top" else (2.4 * k)
-            rt = [(rt[0][0], rt[0][1]),
-                  (rt[1][0] + dx, rt[1][1]),
-                  (rt[2][0] + dx, rt[2][1] + dy),
-                  (rt[3][0] - dx, rt[3][1] + dy),
-                  (rt[4][0] - dx, rt[4][1]),
-                  (rt[5][0], rt[5][1])]
+            df = 1.4 * k                       # along flow-axis channels
+            dc = (-2.4 * k) if side == "near" else (2.4 * k)
+            pts = [list(p) for p in rt]
+            if orient == "LR":
+                pts[1][0] += df
+                pts[2][0] += df
+                pts[2][1] += dc
+                pts[3][0] -= df
+                pts[3][1] += dc
+                pts[4][0] -= df
+            else:
+                pts[1][1] += df
+                pts[2][1] += df
+                pts[2][0] += dc
+                pts[3][1] -= df
+                pts[3][0] += dc
+                pts[4][1] -= df
+            rt = [tuple(p) for p in pts]
         routes[idx] = rt
         bypassed.add(idx)
     return routes, bypassed
 
-
-def stagger_ends(spec, pos, geom, ends, orient, step_max=2.4, gap=0.6):
-    """Give every edge its own attachment point along the node border.
-
-    Angular spreading alone lines up parallel edges from one source at almost
-    the same height; the horizontal runs then overlap into a solid bar and
-    the figure looks like it has one thick trunk.  Spreading by ordinal
-    (sorted by the other endpoint) guarantees a visible gap per edge.
-    """
-    per = {}
-    for idx, r in enumerate(spec.get("relations") or []):
-        a, b = r.get("from"), r.get("to")
-        if idx not in ends or a == b or a not in pos or b not in pos:
-            continue
-        for side, node, other in ((0, a, b), (1, b, a)):
-            key = (node, side)
-            per.setdefault(key, []).append((pos[other][1] if orient == "LR"
-                                            else pos[other][0], idx, side))
-    for (node, side), lst in per.items():
-        if len(lst) < 2:
-            continue
-        lst.sort()
-        n = len(lst)
-        size = geom[node]["h"] if orient == "LR" else geom[node]["w"]
-        step = min(step_max, max(gap, (size - 2.0) / n))
-        for k, (_o, idx, sd) in enumerate(lst):
-            p = ends[idx][sd]
-            off = (k - (n - 1) / 2.0) * step
-            if orient == "LR":
-                ends[idx][sd] = (p[0], pos[node][1] + off)
-            else:
-                ends[idx][sd] = (pos[node][0] + off, p[1])
-    return ends
 
 def draw_polyline(ax, route, color, ls, line_pt, gid, Line2D):
     xs = [p[0] for p in route]
@@ -832,8 +835,18 @@ def prepare_schematic(spec, preset, palettes, warnings):
     legend_h = 10.0 * leg_rows if n_leg else 0.0
     foot = (spec.get("figure") or {}).get("footnote") or ""
     foot_h = 8.0 if foot else 0.0
-    pos, height_mm, orient = place_nodes(spec, geom, ranks, width_mm,
-                                        orient, foot_h, legend_h, warnings)
+    pos, height_mm, orient, width_used = place_nodes(
+        spec, geom, ranks, width_mm, orient, foot_h, legend_h, warnings)
+    if width_used > width_mm:
+        # canvas was widened to keep entities on-canvas: the legend may
+        # now need fewer rows, and the height shrinks accordingly
+        new_rows = legend_rows(
+            [g for _, g in legend_glyphs] if show_rel else [], kinds,
+            width_used) if n_leg else 0
+        new_legend_h = 10.0 * new_rows if n_leg else 0.0
+        height_mm -= (legend_h - new_legend_h)
+        legend_h = new_legend_h
+        width_mm = width_used
     max_h = float(preset.get("max_height_mm", 247))
     if height_mm > max_h:
         warnings.append("canvas height %.0fmm exceeds preset max %.0fmm; "
@@ -1063,10 +1076,10 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
 
     ends = spread_endpoints(spec, pos, geom, border_point)
     orient_m = pre.get("orient", "LR")
-    ends = stagger_ends(spec, pos, geom, ends, orient_m)
     y_lim = (3.0, height_mm - pre["foot_h"] - pre["legend_h"] - 2.0)
+    x_lim = (3.0, width_mm - 3.0)
     routes, bypassed = compute_routes(spec, pos, geom, ends, orient_m,
-                                      y_lim, warnings)
+                                      y_lim, warnings, x_lim=x_lim)
 
     audit = audit_layout(spec, geom, pos, orient_m, width_mm, height_mm,
                          routes=routes)
@@ -1097,9 +1110,7 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
             rt = routes[idx]
             routes[idx] = [rt[0], (rt[1][0] + dx, rt[1][1]),
                            (rt[2][0] + dx, rt[2][1]), rt[3]]
-            mids.append(((rt[1][1] + rt[2][1]) / 2.0 + (1.8 if orient_m
-                                                       == "LR" else 0.0),
-                         idx))
+            mids.append(((rt[1][1] + rt[2][1]) / 2.0, idx))
         mids.sort()
         x_lab = max(routes[i][1][0] for i in lst) + 1.6
         placed = []
@@ -1556,7 +1567,7 @@ def render_panels(spec, presets, palettes, warnings):
                                      needs_cjk=spec_needs_cjk(spec))
     plt.rcParams.update({
         "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
-        "svg.hashsalt": "editable-relationship-schematic",
+            "svg.hashsalt": "editable-relationship-schematic",
         "font.family": "sans-serif",
         "font.sans-serif": chain,
         "font.size": float(preset.get("font_pt", 7)),

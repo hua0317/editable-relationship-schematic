@@ -221,10 +221,12 @@ def export_with_probe(svg_path, out_png, out_pdf, warnings):
     return None
 
 
-def list_elements(svg_path):
+def list_elements(svg_path, texts_only=False, limit=200):
     """Print an inventory of addressable elements (id | tag | text |
     fill | stroke) so the agent can write ops.json against a THIRD-PARTY
-    SVG without reading the whole file."""
+    SVG without reading the whole file. texts_only keeps elements that
+    carry text (the usual edit targets); limit caps the output so a
+    large third-party SVG does not exhaust the response budget."""
     src = read_text(svg_path, default="")
     if not src:
         eprint("[edit] cannot read %s" % svg_path)
@@ -234,7 +236,7 @@ def list_elements(svg_path):
     except Exception as exc:
         eprint("[edit] cannot parse %s: %s" % (svg_path, exc))
         return 2
-    n = 0
+    n = total = 0
     for el in root.iter():
         if not isinstance(el.tag, str):
             continue   # comments / processing instructions
@@ -243,18 +245,26 @@ def list_elements(svg_path):
         txt = (el.text or "").strip().replace("\n", " ")
         if not elid and tag != "text":
             continue
+        if texts_only and not txt:
+            continue
+        total += 1
+        if n >= limit:
+            continue
         eprint("%s | %s | text='%s' | fill=%s | stroke=%s"
                % (elid or "(no-id)", tag, txt[:60],
                   (el.get("fill") or "")[:24],
                   (el.get("stroke") or "")[:24]))
         n += 1
-    eprint("[edit] %d addressable elements in %s" % (n, svg_path))
+    eprint("[edit] %d/%d addressable elements listed in %s%s"
+           % (n, total, svg_path,
+              " (use --limit N for more)" if total > n else ""))
     return 0
 
 
 def main(argv):
     svg = ops_p = out = report = export_dir = None
-    list_mode = False
+    list_mode = texts_only = False
+    limit = 200
     for i, a in enumerate(argv):
         if a == "--svg" and i + 1 < len(argv):
             svg = argv[i + 1]
@@ -268,11 +278,19 @@ def main(argv):
             export_dir = argv[i + 1]
         elif a == "--list":
             list_mode = True
+        elif a == "--texts":
+            texts_only = True
+        elif a == "--limit" and i + 1 < len(argv):
+            try:
+                limit = int(argv[i + 1])
+            except ValueError:
+                limit = 200
     if list_mode:
         if not svg:
-            eprint("usage: edit_svg.py --svg figure.svg --list")
+            eprint("usage: edit_svg.py --svg figure.svg --list "
+                   "[--texts] [--limit N]")
             return 2
-        return list_elements(svg)
+        return list_elements(svg, texts_only=texts_only, limit=limit)
     if not (svg and ops_p and out):
         eprint("usage: edit_svg.py --svg figure.svg --ops ops.json --out "
                "edited.svg [--export-dir DIR] [--report R]\n"

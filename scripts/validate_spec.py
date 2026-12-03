@@ -191,6 +191,26 @@ def read_table(path):
         return [], []
 
 
+def closest_match(quote, corpus, max_len=90):
+    """Best-effort nearest corpus SNIPPET for a failed quote, so the
+    agent can repair in ONE retry instead of guessing. The corpus is
+    whitespace-normalised (no line structure), so anchor on the longest
+    common substring and show a window around it."""
+    import difflib
+    if not quote or not corpus:
+        return "", 0.0
+    sm = difflib.SequenceMatcher(None, quote.lower(), corpus.lower(),
+                                 autojunk=False)
+    m = sm.find_longest_match(0, len(quote), 0, len(corpus))
+    if m.size < 6:
+        return "", 0.0
+    lo = max(0, m.b - (max_len - m.size) // 2)
+    snippet = corpus[lo:lo + max_len].strip()
+    r = difflib.SequenceMatcher(None, quote.lower(), snippet.lower(),
+                                autojunk=False).ratio()
+    return (snippet, r) if r >= 0.40 else ("", r)
+
+
 def check_source(item, kind, item_id, global_text, file_texts, errors,
                  warnings, global_loose=""):
     src = item.get("source") or {}
@@ -221,8 +241,12 @@ def check_source(item, kind, item_id, global_text, file_texts, errors,
                                     "file '%s' (found elsewhere in corpus)"
                                     % (kind, item_id, base))
                 else:
+                    hint, _ = closest_match(quote, ft)
                     errors.append("%s '%s' quote NOT found in declared "
-                                  "source file '%s'" % (kind, item_id, base))
+                                  "source file '%s'%s"
+                                  % (kind, item_id, base,
+                                     (" | closest line in that file: \""
+                                      + hint + "\"") if hint else ""))
                     return
         else:
             if in_global():
@@ -230,13 +254,19 @@ def check_source(item, kind, item_id, global_text, file_texts, errors,
                                 "corpus; quote verified against global "
                                 "corpus only" % (kind, item_id, base))
             else:
+                hint, _ = closest_match(quote, global_text)
                 errors.append("%s '%s' quote NOT found in corpus and "
-                              "declared file '%s' unavailable"
-                              % (kind, item_id, base))
+                              "declared file '%s' unavailable%s"
+                              % (kind, item_id, base,
+                                 (" | closest corpus line: \"" + hint + "\"")
+                                 if hint else ""))
                 return
     elif not in_global():
-        errors.append("%s '%s' quote NOT found in any source text"
-                      % (kind, item_id))
+        hint, _ = closest_match(quote, global_text)
+        errors.append("%s '%s' quote NOT found in any source text%s"
+                      % (kind, item_id,
+                         (" | closest corpus line: \"" + hint + "\"")
+                         if hint else ""))
 
 
 def check_numbers(text, where, item, corpus_nums, errors, warnings):

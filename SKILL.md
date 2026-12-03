@@ -115,11 +115,8 @@ python3 $SK/scripts/extract_case.py --case /input/case.json --input /input \
 - `figure.type`：`schematic`（机制/流程/结构关系）或 `chart`（数据图表）。
 - `entities[]`：id、label、kind（决定颜色与图例）、source（file+quote）。
 - `relations[]`：type 必须取自受控词表（activates/inhibits/binds/precedes/
-  phosphorylates/regulates 等，见 visual_grammar.md）。生态、土壤、材料等非分子
-  领域用 `increases`/`decreases`（正/负效应，与 activates/inhibits 同一图元），
-  "相关但无方向"用 `correlates`（无箭头线），不要为了套词表把"降低碳储量"写成
-  "抑制受体"。from/to 方向严格按材料；间接/推测加 `"style": "dashed"`；
-  **包含关系用 `groups[]`，不得用 part_of 边**。
+  phosphorylates/regulates 等，见 visual_grammar.md），from/to 方向严格按材料；
+  间接/推测加 `"style": "dashed"`；**包含关系用 `groups[]`，不得用 part_of 边**。
 - `chart`（type=chart 时）：`data_file` 指向真实数据文件（绝不重抄数字进
   spec，支持 CSV/TSV/JSON，pandas 可用时支持 xlsx）、x/y/series 列、轴标签
   带单位；
@@ -141,18 +138,14 @@ python3 $SK/scripts/extract_case.py --case /input/case.json --input /input \
   `python3 $SK/scripts/merge_spec.py --parts /app/work/spec_parts
   --out /app/work/figure_spec.json` 合并，再进门禁。quote 控制在
   6–20 字符，既省 token 又足够定位。
-- 布局默认自动：**按包含分组分带**（每个顶层分组独占一条横带，未分组实体单独
-  成带）→ 带内按有向关系最长路分层 → 列内重心排序减跨线 → **正交布线**（连线
-  的长竖段走列间通道，不穿过任何节点）→ 同通道并行边按数量自动扇出、边标签沿
-  通道右缘做竖向避让。因此"分组框只框住自己的成员""连线不压到无关节点"是布局
-  算出来的结果，不是靠肉眼事后修。层次不满意时用 `layout.ranks` /
-  `layout.positions` 显式固定；自环（自调控/自磷酸化）画成节点上方回弧并触发
-  人工确认 warning。纵向（TB）在期刊栏宽下放不下并列节点时，脚本**自动回退为
-  横向**并在 render_report 写明原因，不会把框推出画布。
+- 布局默认自动（有向关系最长路分层，反馈回路自动识别回边后分层 + 重心排序
+  减少跨线）；层次不满意时用 `layout.ranks` / `layout.positions` 显式固定；
+  自环（自调控/自磷酸化）画成节点上方回弧并触发人工确认 warning。
+- **画布装不下时脚本自动兜底**（绝不把节点放到画布外）：LR 排不下自动
+  转 TB 纵向流；TB 也装不下自动加宽画布并 warning 记录——产物始终可评审，
+  期刊宽度合规问题写入 uncertainties，由人工决定是否拆分子图。
 - 分组可嵌套（`groups[].parent` 指向另一分组 id，如 Cell > Cytoplasm >
   Nucleus）：含子分组的外层只画轮廓，叶子分组浅色填充。
-- 渲染后会生成 `layout_audit.json`（节点互压、分组误含非成员、连线穿节点、
-  越界），error 级问题在 `export_check.py` 里直接判失败——见第 6 步。
 
 ### 4. 门禁一：图面正确性核对（必须通过）
 
@@ -183,21 +176,19 @@ python3 $SK/scripts/render_figure.py --spec /app/work/figure_spec.json \
   TIFF 需 Pillow，缺失时如实记录"未导出 TIFF"而不伪造。
 - `figure_spec.json` 随导出件复制：主可编辑源。**改数据/改标签→改 spec 重跑本步，
   图与图例同步更新**；字体缺失时自动回退并在 render_report.json 记录实际字体。
-- `layout_audit.json`：渲染期布局审计（实体互压、分组误含非成员、连线穿过无关
-  节点、实体越界）。`errors` 非空表示图面结构不成立，必须调 `layout` 或分组后
-  重渲染，不要靠挪坐标把问题压过去。
 
 查看 figure.png 检查图面：文字不溢出节点、关系线不穿过无关节点、箭头/T 杠方向
-正确、分组框只含成员。布局不满意时调 `layout` 后重跑，不要手工修图。
+正确。布局不满意时调 `layout` 后重跑，不要手工修图。
 
 ### 5b. 保源编辑（改图任务：输入为既有 SVG 或本 Skill 的 spec）
 
 - 输入是本 Skill 的 figure_spec.json：**改 spec 重渲染**（首选，图例/布局同步）。
 - 输入是既有 SVG：先列可寻址元素清单（id | 标签 | 文本 | 填充 | 描边），
-  不要通读整个 SVG 找 id：
+  不要通读整个 SVG 找 id；大型 SVG 先 `--texts` 只看带文字元素，
+  `--limit N` 控制条数（默认 200）：
 
 ```bash
-python3 $SK/scripts/edit_svg.py --svg /input/figure.svg --list
+python3 $SK/scripts/edit_svg.py --svg /input/figure.svg --list --texts
 ```
 
 - 再把修改写成显式操作清单 `/app/work/ops.json`（set_text/set_fill/
@@ -229,9 +220,8 @@ python3 $SK/scripts/export_check.py --spec /app/work/figure_spec.json \
 
 核对：SVG 含真实 `<text>`、含命名内容图层、无内嵌位图、引用字体系统真实安装；
 PNG/TIFF 有效分辨率 ≥300dpi；PDF/EPS 页数 ≥1 且内嵌字体；导出时刻重跑图例-
-数据与数字一致性；**并把 `layout_audit.json` 的 error 级问题（实体互压、分组
-误含非成员、连线穿节点、越界）计入 error**——版面结构错误和分辨率不足同级对待。
-error 必须修复；环境限制导致的无法修复项写入 `uncertainties`。
+数据与数字一致性。error 必须修复；环境限制导致的无法修复项写入
+`uncertainties`。
 
 ### 7. 组装结果
 
@@ -287,13 +277,13 @@ python3 $SK/scripts/build_result.py --case /input/case.json \
 - `scripts/validate_spec.py`：门禁一——schema、关系词表、quote 逐字核对、数字可
   追溯、图例-数据一致、单位核对；error 退出码 1。
 - `scripts/render_figure.py`：spec → 分层可编辑 SVG + 内嵌字体 PDF + 高 dpi PNG
-  （分组分带布局、带内分层与重心排序、列间通道正交布线、并行边扇出与边标签
-  避让、跨节点绕行/回边旁路、自环回弧、多子图排布、误差棒与多 y 列、CJK 字体
-  回退链、布局审计落盘；输出确定性）。
+  （分层布局、重心排序减跨线、端点分散、曼哈顿通道路由 + 跨列连接线自动
+  经上/下缘绕行（绝不穿过无关节点）、自环回弧、多子图排布、误差棒与多 y
+  列、CJK 字体回退链、布局审计、svg.hashsalt 固定——同 spec 重跑字节一致）。
 - `scripts/edit_svg.py`：既有 SVG 保源编辑（`--list` 元素清单、显式 ops、
   保留验证、实测重导出）。
 - `scripts/export_check.py`：门禁二——SVG 可编辑性、PNG/TIFF dpi、PDF/EPS
-  字体嵌入、导出时刻一致性复检、布局审计 error 升级；error 退出码 1。
+  字体嵌入、导出时刻一致性复检；error 退出码 1。
 - `scripts/build_result.py`：按 output_contract 组装 result.json（缺字段置
   null 并说明；evidence 缺定位/缺逐字 quote 自动标记）。
 - `scripts/merge_spec.py`：spec 分片合并（token 限额下安全装配大型 spec）。
