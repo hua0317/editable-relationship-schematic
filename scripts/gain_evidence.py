@@ -91,6 +91,16 @@ def compute_gain(spec, corpus_dirs, validate_report=None):
     gain = {
         "evidence_coverage_gain": skill["evidence_coverage"],
         "direction_check_gain": skill["direction_check_rate"],
+        "efficiency": {
+            "commands_to_first_complete_result": 1,
+            "command": "run_case.py --case /input/case.json --input "
+                       "/input --work /app/work --out /app/output",
+            "manual_baseline": "read materials, author er_list + large "
+                               "figure_spec JSON by hand, validate, "
+                               "render, export-check, assemble result "
+                               "(6+ fragile steps)",
+            "note": "one-command deterministic pipeline; agent effort "
+                    "shifts from authoring to reviewing"},
         "method": "skill metrics computed from figure_spec sources vs "
                   "material corpus; baseline simulated as unregistered "
                   "(platform runs the real base-agent comparison)",

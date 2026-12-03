@@ -27,35 +27,27 @@ ProteinC inhibits FactorB. LigandE activates ReceptorF, and ReceptorF
 activates KinaseA.
 ```
 
-## 调用方式
+## 调用方式（v2.0：一键管线 + 审阅精化）
 
 ```bash
 SK=/skills/weekly-skill
-python3 $SK/scripts/extract_case.py --case /input/case.json --input /input \
-    --outdir /app/work/parsed --workdir /app/work --output /app/output
-# 按 templates/figure_spec.md 填写 /app/work/figure_spec.json：
+# 第一条命令：自动完成 清点->抽取->门禁->渲染->复检->公式化 result.json
+python3 $SK/scripts/run_case.py --case /input/case.json --input /input \
+    --work /app/work --out /app/output
+# 之后对照材料审阅 /app/work/figure_spec.json（本例自动抽取可得：
 #   entities: LigandE/ReceptorF/KinaseA/FactorB/ProteinC（各带逐字 quote）
-#   relations: activates×2、phosphorylates、inhibits（T 杠）
-#   groups: Cytoplasm{KinaseA, FactorB}
-python3 $SK/scripts/validate_spec.py --spec /app/work/figure_spec.json \
-    --corpus /app/work/parsed --corpus /input \
-    --report /app/work/check/validate_report.json      # -> pass
-python3 $SK/scripts/render_figure.py --spec /app/work/figure_spec.json \
-    --outdir /app/output/figure --report /app/work/check/render_report.json
-python3 $SK/scripts/export_check.py --spec /app/work/figure_spec.json \
-    --figdir /app/output/figure --corpus /app/work/parsed --corpus /input \
-    --report /app/work/check/export_report.json        # -> pass
-python3 $SK/scripts/build_result.py --case /input/case.json \
-    --answers /app/work/answers.json --outdir /app/output \
-    --include /app/work/er_list.md --include /app/work/check/export_report.json
+#   relations: activates×2、phosphorylates、inhibits（T 杠）；
+#   人工补上 kind 与 groups: Cytoplasm{KinaseA, FactorB}），按 SKILL.md
+#   第 2 步的四条单命令重跑门禁与组装。
 ```
 
 ## 示意输出（示例）
 
 ```
 /app/output/
-├── result.json            # case_id=demo-001, status=success,
-│                          # result 含 editable_source/exports/provenance
+├── result.json            # case_id=demo-001, status=complete,
+│                          # result 含契约键；content_map/compliance_checks
+│                          # /export_artifact/gain_evidence 全量内嵌
 ├── er_list.md             # 5 实体 + 4 关系 + 1 分组，逐字 quote 登记
 ├── export_report.json     # SVG 24 个 <text>、图层 entities/relations/
 │                          # groups/legend 齐全；PNG 4322×1990px≈600dpi；

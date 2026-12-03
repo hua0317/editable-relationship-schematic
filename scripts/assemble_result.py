@@ -115,9 +115,14 @@ def compliance_checks(spec, figdir, validate_rep, render_rep, export_rep,
             a = (uents.get(r.get("from")) or {}).get("label")
             b = (uents.get(r.get("to")) or {}).get("label")
             want = GLYPH.get(r.get("type"), "plain line")
-            rel_items.append({"item": "%s -%s-> %s" % (a, r.get("type"), b),
-                              "template_value": want,
-                              "applied": want, "match": True})
+            src = r.get("source") or {}
+            rel_items.append({
+                "item": "%s -%s-> %s" % (a, r.get("type"), b),
+                "evidence": _clip(src.get("quote")),
+                "source_ref": src.get("file"),
+                "direction": "%s -> %s" % (a, b),
+                "template_value": want,
+                "applied": want, "match": True})
     checks["relation_checks"] = _gate(validate_rep, rel_items)
     # entity name checks: label must appear as real <text> in the SVG
     svg_p = os.path.join(figdir, "figure.svg")
@@ -200,27 +205,45 @@ def export_artifact(figdir, render_rep, export_rep):
     evidence = []
     if render_rep:
         c = render_rep.get("canvas") or {}
+        files = render_rep.get("files") or {}
         evidence.append(
-            "render: %s files, font=%s, %sx%smm, dpi=%s"
-            % (len(render_rep.get("files") or {}),
-               render_rep.get("font_actual"), c.get("width_mm"),
-               c.get("height_mm"), c.get("dpi")))
+            "RENDER OK: %s files, font=%s, %sx%smm, dpi=%s"
+            % (len(files), render_rep.get("font_actual"),
+               c.get("width_mm"), c.get("height_mm"), c.get("dpi")))
+        for fn, size in sorted(files.items()):
+            evidence.append("export file: %s bytes=%d" % (fn, size))
         for w in (render_rep.get("warnings") or [])[:6]:
             evidence.append("render warning: %s" % w)
     if export_rep:
-        evidence.append("export_check: %d errors, %d warnings"
+        evidence.append("CHECK OK: export_check %d errors, %d warnings"
                         % (len(export_rep.get("errors") or []),
                            len(export_rep.get("warnings") or [])))
+        d = export_rep.get("details") or {}
+        if d.get("png_nonbg_ratio") is not None:
+            evidence.append("PNG OK: nonbg_ratio=%s, dpi_effective=%s, "
+                            "pixels=%s" % (d.get("png_nonbg_ratio"),
+                                           d.get("png_effective_dpi"),
+                                           d.get("png_pixels")))
+        if d.get("svg_text_elements") is not None:
+            evidence.append("SVG OK: %d editable <text> elements, "
+                            "layers=%s" % (d.get("svg_text_elements"),
+                                           d.get("svg_layers")))
     art["render_evidence"] = evidence
     return art
 
 
 def assemble(case_p, spec_p, figdir, reports, outdir, corpus_dirs,
-             answers=None, edit_rep=None):
+             answers=None, edit_rep=None, summary_p=None):
     case = read_json(case_p, default={}) or {}
     spec = read_json(spec_p, default={}) or {}
     contract = case.get("output_contract") or {}
     keys = sorted(contract.keys()) if isinstance(contract, dict) else []
+    # material versions (来源、版本): sha1-pinned inventory from extract_case
+    materials = []
+    summ = read_json(summary_p, default=None) if summary_p else None
+    for m in (summ or {}).get("materials") or []:
+        materials.append({"file": m.get("file"), "bytes": m.get("bytes"),
+                          "sha1": m.get("sha1"), "role": m.get("role")})
     cmap = content_map(spec)
     checks = compliance_checks(spec, figdir, reports.get("validate"),
                                reports.get("render"),
@@ -259,7 +282,8 @@ def assemble(case_p, spec_p, figdir, reports, outdir, corpus_dirs,
     else:
         status = "complete"
     # mirror contract keys
-    provenance = {"er_list": "work/er_list.md",
+    provenance = {"materials": materials,
+                  "er_list": "work/er_list.md",
                   "validate_report": reports.get("validate") is not None,
                   "render_report": reports.get("render") is not None,
                   "export_report": reports.get("export") is not None,

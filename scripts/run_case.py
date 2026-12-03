@@ -173,7 +173,8 @@ def run_case(case_p, input_d, work_d, out_d):
                         default=None)
     final = assemble_result.assemble(
         case_p, spec_p, fig_d, reports, out_d, [parsed_d, input_d],
-        answers=answers)
+        answers=answers,
+        summary_p=os.path.join(parsed_d, "summary.json"))
     final.setdefault("exceptions", [])
     # merge orchestration exceptions
     all_exc = exceptions + [e for e in final["exceptions"]

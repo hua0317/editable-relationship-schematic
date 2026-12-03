@@ -201,7 +201,7 @@ def verb_extract(corpus, known_labels, warnings):
                     if i < 0:
                         continue
                     subj, obj = _pick_pair(sent, i, v, known_labels,
-                                           corpus_low)
+                                           corpus_low, cjk=True)
                     if subj and obj and subj != obj:
                         rels.append({"from": subj, "to": obj,
                                      "type": rtype,
@@ -221,10 +221,49 @@ def verb_extract(corpus, known_labels, warnings):
     return rels
 
 
-def _pick_pair(sent, vpos, verb, known, corpus_low):
+CJK_RUN = re.compile(r"[一-龥]{2,10}")
+CJK_STRIP_HEAD = "的了着过并还被由通过将其该此在当经与和或及"
+CJK_BLACKLIST = {"细胞", "作用", "活性", "表达", "水平", "信号", "通路",
+                 "过程", "情况", "实验", "结果", "处理", "检测", "蛋白",
+                 "基因", "因子", "复合物形成", "明显", "显著"}
+
+
+CJK_PROC = ("增殖", "凋亡", "分化", "迁移", "死亡", "存活", "形成", "活化")
+
+
+def _cjk_near(sent, vpos, vlen, corpus_low):
+    """Fallback CJK noun phrase immediately before/after a Chinese verb
+    (for materials whose entity names are Chinese, e.g. 毁灭复合体)."""
+    subj = obj = None
+    head = sent[:vpos].rstrip("，,、 　")
+    m = None
+    for m in CJK_RUN.finditer(head):
+        pass
+    if m and m.end() >= len(head) - 1:
+        cand = m.group(0).lstrip(CJK_STRIP_HEAD).rstrip("并与和及")
+        if len(cand) >= 2 and cand not in CJK_BLACKLIST \
+                and not cand.endswith(CJK_PROC) \
+                and corpus_low.count(cand) >= 2:
+            subj = cand
+    tail = sent[vpos + vlen:].lstrip("了着过，,、 　-βγδα")
+    tail = re.sub(r"^(进入|向|到|至|与|和|及|被|由)", "", tail)
+    m2 = CJK_RUN.match(tail)
+    if m2:
+        cand = m2.group(0)
+        for cut in ("的", "并", "与", "和", "及"):
+            cand = cand.split(cut)[0]
+        if 2 <= len(cand) <= 10 and cand not in CJK_BLACKLIST \
+                and not cand.endswith(CJK_PROC) \
+                and corpus_low.count(cand) >= 2:
+            obj = cand
+    return subj, obj
+
+
+def _pick_pair(sent, vpos, verb, known, corpus_low, cjk=False):
     """Subject = nearest entity before the verb, object = nearest after.
     With an explicit list only known labels pair; otherwise gene-like
-    tokens (quality-filtered) are used."""
+    tokens (quality-filtered); Chinese verbs additionally fill missing
+    sides from adjacent CJK noun phrases."""
     hits = _entities_near(sent, known)
     if hits:
         before = [h for h in hits if h[0] < vpos]
@@ -232,20 +271,25 @@ def _pick_pair(sent, vpos, verb, known, corpus_low):
         if before and after:
             return before[-1][1], after[0][1]
         return None, None
-    if known:
-        return None, None
-    toks = _tokens(sent, corpus_low)
+    toks = [] if known else _tokens(sent, corpus_low)
     before = [t for t in toks if t[0] < vpos]
     after = [t for t in toks if t[0] > vpos + len(verb)]
-    if before and after:
-        return before[-1][1], after[0][1]
+    subj = before[-1][1] if before else None
+    obj = after[0][1] if after else None
+    if cjk and (subj is None or obj is None):
+        cj_subj, cj_obj = _cjk_near(sent, vpos, len(verb), corpus_low)
+        subj = subj if subj is not None else cj_subj
+        obj = obj if obj is not None else cj_obj
+    if subj and obj and subj != obj:
+        return subj, obj
     return None, None
 
 
 def _canon(label):
-    """Case/spelling-insensitive key: 'TGF-β' == 'TGF-beta' == 'tgfb'."""
+    """Case/spelling-insensitive key: 'TGF-β' == 'TGF-beta' == 'tgfb'.
+    CJK characters are kept (pure-Chinese labels must not collapse)."""
     k = (label or "").lower().replace("β", "b").replace("γ", "g")
-    return re.sub(r"[^0-9a-z]", "", k)
+    return re.sub(r"[^0-9a-z一-鿿]", "", k)
 
 
 def build_spec(case_id, ents, rels, warnings):

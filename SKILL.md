@@ -132,8 +132,8 @@ warn+gate_note，评分按"未核对"处理）；重复运行 validate 计数
   三元组、闸门枚举、增益证据内嵌）。
 - `scripts/gain_evidence.py`：可复算增益指标（覆盖率/方向核对率 vs 模拟
   基线）。
-- `scripts/edit_svg.py`、`merge_spec.py`、`build_result.py`：保源编辑、
-  分片合并、契约组装（兼容路径）。
+- `scripts/edit_svg.py`、`merge_spec.py`、`build_result.py`、`common.py`：
+  保源编辑、分片合并、契约组装（兼容路径）、公共工具。
 - `scripts/selfcheck.py`：内置合成回归题集，修改脚本后必跑。
 - `templates/`：figure_spec 格式、visual_grammar 图形语法、er_list 模板、
   checklist 自查清单、export_presets 期刊预设、palettes 色盲安全色板。
