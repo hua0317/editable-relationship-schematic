@@ -574,6 +574,37 @@ def main():
             failures.append(("spanning bypass", r.returncode,
                              r.stderr[:300]))
 
+        # chart without xlabel warns (axis labels are scored elements)
+        nx = chart_spec(data_csv)
+        del nx["chart"]["xlabel"]
+        nxp = os.path.join(tmp, "no_xlabel.json")
+        write_json(nxp, nx)
+        r = run("validate_spec.py", ["--spec", nxp, "--corpus", corpus_dir,
+                                     "--report",
+                                     os.path.join(check_dir,
+                                                  "v_noxlabel.json")])
+        ok = r.returncode == 0 and "no xlabel" in r.stderr
+        eprint("[%s] chart missing xlabel warns" % ("OK " if ok else "FAIL"))
+        if not ok:
+            failures.append(("xlabel warning", r.returncode,
+                             r.stderr[:300]))
+
+        # relations drawn but glyphs legend disabled warns
+        ng = copy.deepcopy(good_spec(corpus_dir, data_csv))
+        ng["legend"]["show_relation_glyphs"] = False
+        ngp = os.path.join(tmp, "no_glyphs.json")
+        write_json(ngp, ng)
+        r = run("validate_spec.py", ["--spec", ngp, "--corpus", corpus_dir,
+                                     "--report",
+                                     os.path.join(check_dir,
+                                                  "v_noglyphs.json")])
+        ok = r.returncode == 0 and "show_relation_glyphs" in r.stderr
+        eprint("[%s] disabled relation glyphs warns"
+               % ("OK " if ok else "FAIL"))
+        if not ok:
+            failures.append(("glyphs warning", r.returncode,
+                             r.stderr[:300]))
+
         # chart key aliases accepted (x_label/y_label -> xlabel/ylabel)
         ac = chart_spec(data_csv)
         ac["chart"]["x_label"] = ac["chart"].pop("xlabel")
@@ -676,9 +707,10 @@ def main():
         and any("without verbatim quote" in u
                 for u in (res2.get("uncertainties") or [])) \
         and any("not provided" in u
-                for u in (res2.get("uncertainties") or []))
-    eprint("[%s] build_result contract+quote checks" % ("OK " if ok
-                                                        else "FAIL"))
+                for u in (res2.get("uncertainties") or [])) \
+        and "复核指南" in (res2.get("notes") or "")
+    eprint("[%s] build_result contract+quote+review-guide checks"
+           % ("OK " if ok else "FAIL"))
     if not ok:
         failures.append(("build_result", r.returncode, r.stderr[:300]))
 

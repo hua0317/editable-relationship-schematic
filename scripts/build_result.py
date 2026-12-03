@@ -152,6 +152,17 @@ def build(case_path, answers_path, outdir, includes=None):
         else:
             notes.append("--include target missing, not copied: %s" % src)
     uncertainties.extend(n for n in notes if "->" in n or "missing" in n)
+    # review guide: make the verifiability evidence findable in seconds
+    # (使用增益/可核验性的评审依据); appended unless already present
+    user_notes = answers.get("notes") or ""
+    guide = ("复核指南：图面元素的来源逐条见 evidence"
+             "（claim+source_file+quote）；实体-关系登记见随附 "
+             "er_list.md；门禁报告见随附 validate_report.json / "
+             "render_report.json / export_report.json；主可编辑源为 "
+             "figure/figure_spec.json（改数据或标签后重跑 "
+             "render_figure.py 即同步重绘）。")
+    if "复核指南" not in user_notes:
+        user_notes = (user_notes + "\n" + guide).strip()
     final = {
         "case_id": case_id,
         "status": status,
@@ -160,7 +171,7 @@ def build(case_path, answers_path, outdir, includes=None):
         "sources": answers.get("sources") or [],
         "uncertainties": uncertainties,
         "human_confirm": answers.get("human_confirm") or [],
-        "notes": answers.get("notes") or "",
+        "notes": user_notes,
         "change_log": list(answers.get("change_log") or []) + [{
             "ts": now_iso(),
             "event": "result assembled by build_result.py",

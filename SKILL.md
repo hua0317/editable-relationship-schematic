@@ -108,6 +108,12 @@ python3 $SK/scripts/extract_case.py --case /input/case.json --input /input \
 为语料子串）、版本信息。材料未说明的关系不得入图；表述矛盾时两处都登记并写入
 `uncertainties`。
 
+**穷尽性核对（评审对照金标准，漏实体是最常见失分点）**：清单写完后反向计数——
+通读材料时标记的每个具名实体、每次出现的相互作用/调控、每个数值与单位（浓度、
+剂量、时间点、样本量），逐一确认已在清单中有一行；**材料里出现但决定不入图的
+条目也要登记并注明"不入图+原因"**，不得静默遗漏。图面元素数 ≥ 清单行数中
+"入图"条数。
+
 ### 3. 填 figure_spec.json
 
 按 `templates/figure_spec.md` 填写 `/app/work/figure_spec.json`：
@@ -122,22 +128,23 @@ python3 $SK/scripts/extract_case.py --case /input/case.json --input /input \
   带单位；
   多 y 列无 series 时自动按列分组；数据含 `<y>_sd`/`<y>_sem`/`<y>_err` 列
   （或 `chart.error` 指定）自动画误差棒。
-- **多子图**（task 要求子图编号/一张图含机制+图表时）：用 `panels[]`，每个
-  子图一个完整子 spec（schematic 或 chart 均可），`figure.panel_grid` 控制
-  排布，子图编号自动标注，整张图导出为同一份 SVG/PDF/PNG，图层 gid 带
-  `panels/<编号>/` 前缀。task 要求多张独立图时，对每张图重复第 3–6 步，
-  输出目录分别用 figure_a/、figure_b/ 等。
+- **多子图**：task 提到子图编号（a/b/c）、或材料同时包含异质证据（机制描述
+  + 定量数据、多个条件分组、结构与定量并列）时**必须用 `panels[]`**——机制
+  与数据各占一个子 spec，比硬塞进单图更贴合金标准形态。每个子图一个完整
+  子 spec（schematic 或 chart 均可），`figure.panel_grid` 控制排布，子图
+  编号自动标注（显式 `panel_label` 优先），整张图导出为同一份 SVG/PDF/PNG，
+  图层 gid 带 `panels/<编号>/` 前缀。单面板图也显式设 `panel_label`（如
+  `"a"`）——子图编号是结果完整性的评分要素。task 要求多张独立图时，对每
+  张图重复第 3–6 步，输出目录分别用 figure_a/、figure_b/ 等。
 - 数值（浓度、时间点、剂量、坐标范围）必须出现在来源语料或绑定数据文件中；
   确需材料外说明文字时该条目加 `"allow_numbers": true` 和 `"note"`（降级 warning，
   并写入 human_confirm）。PDF 提取文本的断词连字符与连字（ﬁ/ﬂ）由核对脚本
   自动容忍，quote 照抄提取文本即可。
 - **spec 较大时分片写**（单次响应 token 上限是 JSON 截断的头号原因）：
-  分多次写 `/app/work/spec_parts/base.json`（figure/legend/case_id 等）、
-  `entities.json`、`relations.json`（可再分 relations_2.json 后手工合并
-  或续写）、`groups.json`、`annotations.json`，然后
+  分片写 `/app/work/spec_parts/*.json` 后用
   `python3 $SK/scripts/merge_spec.py --parts /app/work/spec_parts
-  --out /app/work/figure_spec.json` 合并，再进门禁。quote 控制在
-  6–20 字符，既省 token 又足够定位。
+  --out /app/work/figure_spec.json` 合并（分片约定见 templates/figure_spec.md）。
+  quote 控制在 6–20 字符，既省 token 又足够定位。
 - 布局默认自动（有向关系最长路分层，反馈回路自动识别回边后分层 + 重心排序
   减少跨线）；层次不满意时用 `layout.ranks` / `layout.positions` 显式固定；
   自环（自调控/自磷酸化）画成节点上方回弧并触发人工确认 warning。
@@ -180,35 +187,12 @@ python3 $SK/scripts/render_figure.py --spec /app/work/figure_spec.json \
 查看 figure.png 检查图面：文字不溢出节点、关系线不穿过无关节点、箭头/T 杠方向
 正确。布局不满意时调 `layout` 后重跑，不要手工修图。
 
-### 5b. 保源编辑（改图任务：输入为既有 SVG 或本 Skill 的 spec）
+### 5b. 保源编辑（仅改图任务）
 
-- 输入是本 Skill 的 figure_spec.json：**改 spec 重渲染**（首选，图例/布局同步）。
-- 输入是既有 SVG：先列可寻址元素清单（id | 标签 | 文本 | 填充 | 描边），
-  不要通读整个 SVG 找 id；大型 SVG 先 `--texts` 只看带文字元素，
-  `--limit N` 控制条数（默认 200）：
-
-```bash
-python3 $SK/scripts/edit_svg.py --svg /input/figure.svg --list --texts
-```
-
-- 再把修改写成显式操作清单 `/app/work/ops.json`（set_text/set_fill/
-  set_stroke/set_font_size/translate，按元素 id 或精确文本定位，每条写
-  reason），再：
-
-```bash
-python3 $SK/scripts/edit_svg.py --svg /input/figure.svg --ops /app/work/ops.json \
-    --out /app/output/figure/figure_edited.svg --export-dir /app/output/figure \
-    --report /app/work/check/edit_report.json
-```
-
-脚本只改目标元素，其余元素逐一哈希核对（edit_report.json 报告改动数与保留验证
-数）；XML 声明、DOCTYPE、注释（含溯源注释）与命名空间前缀（Inkscape/sodipodi
-等）原样保留。重导出按 cairosvg → rsvg-convert → inkscape → chromium headless
-实测探测，全部不可用时如实记录"未重导出"，**不得假装已导出**。编辑产物同样
-过导出复检：`python3 $SK/scripts/export_check.py --svg figure_edited.svg
---png figure_edited.png --pdf figure_edited.pdf --figdir /app/output/figure
---report /app/work/check/export_edited.json`。新标签/数值仍需过
-validate_spec 的来源核对（把新内容登记进 er_list 与 spec 后核对）。
+输入是本 Skill 的 spec：改 spec 重渲染（首选）。输入是既有 SVG：
+**读 `references/edit_flow.md` 并严格按其执行**（edit_svg.py ops 清单
+编辑 + 保留验证 + 重导出探测 + 导出复检）。改图引入的任何新文字先登记
+er_list 再过 validate_spec 来源核对。
 
 ### 6. 门禁二：导出合规复检（必须通过或如实记录）
 
@@ -229,7 +213,9 @@ PNG/TIFF 有效分辨率 ≥300dpi；PDF/EPS 页数 ≥1 且内嵌字体；导�
 已就位）：`result` 放 output_contract 字段（字段名照抄 case.json），
 `evidence` 放关键图面元素的来源定位（claim+source_file+quote），
 `sources`/`uncertainties`/`human_confirm`/`change_log` 如实填写。长文本一律
-`"@file:/path"` 引用，由脚本内联，不手工嵌 JSON。
+`"@file:/path"` 引用，由脚本内联，不手工嵌 JSON。脚本会自动在 notes 末尾
+追加"复核指南"（evidence/er_list/门禁报告/主源文件的位置索引）——评审的
+可核验证据因此一眼可查。
 
 **骨架只示意结构，不是答案**：其中所有占位路径、占位层名、示例值都必须
 替换为本案真实产物与真实内容；`evidence` 每条必须 claim+source_file+quote
@@ -292,6 +278,11 @@ python3 $SK/scripts/build_result.py --case /input/case.json \
 - `templates/figure_spec.md`、`visual_grammar.md`、`er_list.md`、`checklist.md`、
   `export_presets.json`、`palettes.json`：spec 格式、图形语法、清单模板、自查
   清单、期刊导出预设、色盲安全色板。
-- `examples/minimal_example.md`：最小调用示例（示意输出，非正式案例结果）。
-- `docs/failure_analysis.md`：基础 Agent 失败模式、对策与可复跑回归题集。
+- `references/edit_flow.md`：改图任务专用的保源编辑流程（条件阅读，仅改图
+  任务需要）。
+- `examples/minimal_example.md`：最小调用示例（示意输出，非正式案例结果）；
+  `examples/fixtures/`：两组完整可跑的合成教学题集（pathway 与 chart，
+  含跑法与预期）。
+- `docs/failure_analysis.md`：基础 Agent 失败模式、对策、与现成方案的边界
+  对比与可复跑回归题集。
 - `README.md`：使用与方法说明（依赖、步骤、适用范围、限制、维护信息）。

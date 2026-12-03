@@ -449,6 +449,11 @@ def _validate_unit(unit, spec_dir, prefix, global_text, file_texts,
                             "palette; colors are auto-extended, but an "
                             "explicit legend.categories is recommended"
                             % len(used_kinds))
+        if relations and legend.get("show_relation_glyphs") is False:
+            warnings.append("relations are drawn but legend."
+                            "show_relation_glyphs is false - relation "
+                            "types (arrow vs T-bar vs plain line) would "
+                            "be unexplained; set it to true")
     elif ftype == "chart":
         df = find_data_file(unit, spec_dir)
         if not chart.get("data_file"):
@@ -508,6 +513,9 @@ def _validate_unit(unit, spec_dir, prefix, global_text, file_texts,
                                 "'%s'" % (axis, lab, unit))
         if not chart.get("ylabel"):
             warnings.append("chart has no ylabel; axis quantities/units "
+                            "are scored figure elements")
+        if not chart.get("xlabel"):
+            warnings.append("chart has no xlabel; axis quantities/units "
                             "are scored figure elements")
 
     if ftype == "schematic" and not entities:

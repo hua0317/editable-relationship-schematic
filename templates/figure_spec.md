@@ -29,6 +29,19 @@
 }
 ```
 
+## 分片写与合并（spec 较大时）
+
+单次响应写不完整个 JSON 时（token 上限截断是头号原因），分片写
+`/app/work/spec_parts/`：
+
+- `base.json`：顶层字段（spec_version/case_id/figure/legend/layout 等，
+  不含实体关系数组）；
+- `entities.json`、`relations.json`（关系很多可再分 `relations_2.json`
+  续写）、`groups.json`、`annotations.json`、`panels.json`：各为对应数组。
+
+然后 `python3 $SK/scripts/merge_spec.py --parts /app/work/spec_parts
+--out /app/work/figure_spec.json` 合并为完整 spec，再进 validate 门禁。
+
 ## entities[]（科学实体）
 
 ```json
