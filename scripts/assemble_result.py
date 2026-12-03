@@ -181,8 +181,12 @@ def compliance_checks(spec, figdir, validate_rep, render_rep, export_rep,
     if edit_rep is not None:
         checks["edit_record"] = {
             "gate": "enforced",
-            "changed": edit_rep.get("ops_applied"),
-            "preserved_verified": edit_rep.get("preserved_verified"),
+            "status": edit_rep.get("status"),
+            "elements_total": edit_rep.get("elements_total"),
+            "elements_changed": edit_rep.get("elements_changed"),
+            "preserved_verified":
+                edit_rep.get("elements_preserved_verified"),
+            "export": edit_rep.get("export"),
             "note": "only targeted elements changed; all other element "
                     "hashes verified unchanged"}
     else:
@@ -281,6 +285,16 @@ def assemble(case_p, spec_p, figdir, reports, outdir, corpus_dirs,
         status = "partial"
     else:
         status = "complete"
+    # forcing function: an auto-extracted first pass is not a finished
+    # figure - the agent must review it against the material and mark it
+    if spec.get("auto_extracted") and not spec.get("reviewed"):
+        if status == "complete":
+            status = "partial"
+        exceptions.append(
+            "spec is an auto-extracted first pass and is NOT yet "
+            "reviewed against the material; verify every entity/relation "
+            "and set \"reviewed\": true in figure_spec.json, then "
+            "re-run validate -> render -> export_check -> assemble")
     # mirror contract keys
     provenance = {"materials": materials,
                   "er_list": "work/er_list.md",

@@ -16,6 +16,7 @@ Usage:
   python3 selfcheck.py            # exit 0 when every case behaves as expected
 """
 import copy
+import json
 import os
 import shutil
 import struct
@@ -685,7 +686,9 @@ def main():
             failures.append(("export_check edited", r.returncode,
                              r.stderr[:300]))
 
-    # run_case: one-command pipeline produces a complete formula result
+    # run_case: one-command pipeline produces a formula result; the
+    # auto-extracted first pass must be partial until reviewed, and
+    # setting reviewed:true upgrades it to complete
     rc_dir = os.path.join(tmp, "runcase")
     os.makedirs(os.path.join(rc_dir, "input"), exist_ok=True)
     shutil.copyfile(os.path.join(corpus_dir, "materials.txt"),
@@ -708,17 +711,106 @@ def main():
     gain_cov = ((res.get("gain_evidence") or {}).get("skill") or {}) \
         .get("evidence_coverage", 0)
     ok = r.returncode == 0 \
-        and res.get("status") in ("complete", "partial") \
+        and res.get("status") == "partial" \
+        and any("not yet reviewed" in e.lower()
+                for e in (res.get("exceptions") or [])) \
         and len(res.get("content_map") or []) >= 5 \
         and cc.get("relation_checks", {}).get("gate") == "enforced" \
         and cc.get("export_checks", {}).get("gate") == "enforced" \
         and (res.get("export_artifact") or {}).get("svg") \
         and gain_cov > 0.5
-    eprint("[%s] run_case one-command pipeline -> formula result"
+    eprint("[%s] run_case pipeline: auto first pass = partial"
            % ("OK " if ok else "FAIL"))
     if not ok:
         failures.append(("run_case pipeline", r.returncode,
                          json.dumps(res, ensure_ascii=False)[:300]))
+    # review upgrade: mark reviewed -> re-assemble -> complete
+    spec_p2 = os.path.join(rc_dir, "work", "figure_spec.json")
+    sp2 = read_json(spec_p2, default={})
+    sp2.pop("auto_extracted", None)
+    sp2["reviewed"] = True
+    write_json(spec_p2, sp2)
+    r = run("assemble_result.py",
+            ["--case", os.path.join(rc_dir, "input", "case.json"),
+             "--spec", spec_p2,
+             "--figdir", os.path.join(rc_dir, "output", "figure"),
+             "--outdir", os.path.join(rc_dir, "output"),
+             "--corpus", os.path.join(rc_dir, "work", "parsed"),
+             "--corpus", os.path.join(rc_dir, "input"),
+             "--validate-report",
+             os.path.join(rc_dir, "work", "check",
+                          "validate_report.json"),
+             "--render-report",
+             os.path.join(rc_dir, "work", "check", "render_report.json"),
+             "--export-report",
+             os.path.join(rc_dir, "work", "check", "export_report.json")])
+    res2b = read_json(os.path.join(rc_dir, "output", "result.json"),
+                      default={})
+    ok = r.returncode == 0 and res2b.get("status") == "complete"
+    eprint("[%s] reviewed:true upgrades result to complete"
+           % ("OK " if ok else "FAIL"))
+    if not ok:
+        failures.append(("reviewed upgrade", r.returncode,
+                         json.dumps(res2b, ensure_ascii=False)[:300]))
+
+    # edit case: edit_requests in case.json -> automatic ops + edit_record
+    ed_dir = os.path.join(tmp, "runcase_edit")
+    os.makedirs(os.path.join(ed_dir, "input"), exist_ok=True)
+    shutil.copyfile(os.path.join(tmp, "out_schematic", "figure.svg"),
+                    os.path.join(ed_dir, "input", "figure.svg"))
+    write_json(os.path.join(ed_dir, "input", "case.json"),
+               {"case_id": "selfcheck-edit",
+                "output_contract": {"edited_source": "file",
+                                    "compliance_checks": "object",
+                                    "exceptions": "array"},
+                "edit_requests": [
+                    {"op": "set_text", "old": "KinaseA",
+                     "new": "KinaseA*", "reason": "rename per task"}]})
+    r = run("run_case.py",
+            ["--case", os.path.join(ed_dir, "input", "case.json"),
+             "--input", os.path.join(ed_dir, "input"),
+             "--work", os.path.join(ed_dir, "work"),
+             "--out", os.path.join(ed_dir, "output")])
+    res3 = read_json(os.path.join(ed_dir, "output", "result.json"),
+                     default={})
+    er = (res3.get("compliance_checks") or {}).get("edit_record") or {}
+    ok = r.returncode == 0 \
+        and os.path.isfile(os.path.join(ed_dir, "output", "figure",
+                                        "figure_edited.svg")) \
+        and er.get("gate") == "enforced" \
+        and er.get("elements_changed", 0) >= 1
+    eprint("[%s] run_case edit auto-ops -> edit_record enforced"
+           % ("OK " if ok else "FAIL"))
+    if not ok:
+        failures.append(("edit auto-ops", r.returncode,
+                         json.dumps(res3, ensure_ascii=False)[:300]))
+
+    # chart skeleton: data-only input -> functional chart in one command
+    ch_dir = os.path.join(tmp, "runcase_chart")
+    os.makedirs(os.path.join(ch_dir, "input"), exist_ok=True)
+    shutil.copyfile(data_csv, os.path.join(ch_dir, "input", "data.csv"))
+    write_json(os.path.join(ch_dir, "input", "case.json"),
+               {"case_id": "selfcheck-chart",
+                "output_contract": {"editable_source": "object",
+                                    "export_artifact": "object",
+                                    "exceptions": "array"}})
+    r = run("run_case.py",
+            ["--case", os.path.join(ch_dir, "input", "case.json"),
+             "--input", os.path.join(ch_dir, "input"),
+             "--work", os.path.join(ch_dir, "work"),
+             "--out", os.path.join(ch_dir, "output")])
+    csp = read_json(os.path.join(ch_dir, "work", "figure_spec.json"),
+                    default={})
+    ok = r.returncode == 0 \
+        and (csp.get("chart") or {}).get("x") \
+        and (csp.get("chart") or {}).get("y") \
+        and os.path.isfile(os.path.join(ch_dir, "output", "figure",
+                                        "figure.png"))
+    eprint("[%s] run_case chart skeleton renders (auto x/y)"
+           % ("OK " if ok else "FAIL"))
+    if not ok:
+        failures.append(("chart skeleton", r.returncode,
+                         json.dumps(csp, ensure_ascii=False)[:300]))
 
     # build_result: missing contract field -> null + uncertainty;
     # evidence without verbatim quote must be flagged
