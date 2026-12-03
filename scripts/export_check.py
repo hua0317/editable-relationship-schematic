@@ -195,6 +195,22 @@ def check_png(path, canvas_mm, min_dpi, errors, warnings, details):
     else:
         warnings.append("PNG dpi cannot be determined (no canvas size and "
                         "no pHYs tag); resolution compliance unverified")
+    # pixel sanity: the export must not be a blank canvas (Pillow only;
+    # absence degrades to a note, not a failure)
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im.thumbnail((96, 96))
+            px = list(im.convert("L").getdata())
+        nonbg = sum(1 for v in px if v < 245) / max(len(px), 1)
+        details["png_nonbg_ratio"] = round(nonbg, 4)
+        if nonbg < 0.01:
+            errors.append("PNG is essentially blank (non-background "
+                          "pixel ratio %.4f < 0.01)" % nonbg)
+    except ImportError:
+        details["png_nonbg_ratio"] = None
+    except Exception as exc:
+        warnings.append("PNG pixel check failed: %s" % exc)
 
 
 def check_pdf(path, errors, warnings, details):

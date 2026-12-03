@@ -17,6 +17,7 @@ Usage:
 """
 import copy
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -683,6 +684,41 @@ def main():
         if not epass:
             failures.append(("export_check edited", r.returncode,
                              r.stderr[:300]))
+
+    # run_case: one-command pipeline produces a complete formula result
+    rc_dir = os.path.join(tmp, "runcase")
+    os.makedirs(os.path.join(rc_dir, "input"), exist_ok=True)
+    shutil.copyfile(os.path.join(corpus_dir, "materials.txt"),
+                    os.path.join(rc_dir, "input", "materials.txt"))
+    write_json(os.path.join(rc_dir, "input", "case.json"),
+               {"case_id": "selfcheck-runcase",
+                "output_contract": {"editable_source": "object",
+                                    "export_artifact": "object",
+                                    "content_map": "array",
+                                    "compliance_checks": "object",
+                                    "exceptions": "array"}})
+    r = run("run_case.py",
+            ["--case", os.path.join(rc_dir, "input", "case.json"),
+             "--input", os.path.join(rc_dir, "input"),
+             "--work", os.path.join(rc_dir, "work"),
+             "--out", os.path.join(rc_dir, "output")])
+    res = read_json(os.path.join(rc_dir, "output", "result.json"),
+                    default={})
+    cc = res.get("compliance_checks") or {}
+    gain_cov = ((res.get("gain_evidence") or {}).get("skill") or {}) \
+        .get("evidence_coverage", 0)
+    ok = r.returncode == 0 \
+        and res.get("status") in ("complete", "partial") \
+        and len(res.get("content_map") or []) >= 5 \
+        and cc.get("relation_checks", {}).get("gate") == "enforced" \
+        and cc.get("export_checks", {}).get("gate") == "enforced" \
+        and (res.get("export_artifact") or {}).get("svg") \
+        and gain_cov > 0.5
+    eprint("[%s] run_case one-command pipeline -> formula result"
+           % ("OK " if ok else "FAIL"))
+    if not ok:
+        failures.append(("run_case pipeline", r.returncode,
+                         json.dumps(res, ensure_ascii=False)[:300]))
 
     # build_result: missing contract field -> null + uncertainty;
     # evidence without verbatim quote must be flagged

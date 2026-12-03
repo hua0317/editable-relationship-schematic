@@ -86,12 +86,17 @@ python3 $SK/scripts/build_result.py --case /input/case.json \
 ## 自查与维护
 
 - `python3 scripts/selfcheck.py`：内置合成回归题集（正例 + 多类负例 + 编辑
-  路径），一条命令确认核对与渲染脚本行为稳定；修改脚本后必跑。
+  路径 + 一键管线端到端），一条命令确认核对与渲染脚本行为稳定；修改脚本后
+  必跑。
 - `templates/checklist.md`：按评分点逐项的交稿自查清单。
 - `references/edit_flow.md`：改图任务专用的保源编辑流程（仅改图任务需要读）。
 - `examples/fixtures/`：两组完整可跑的合成教学题（含跑法与预期）。
-- 版本：v1.8（2026-12）。维护：新增关系类型需同步更新
-  `templates/visual_grammar.md`、`validate_spec.py` 词表与渲染图元三处。
+- 版本：v2.0（2026-12）——一键管线架构：`run_case.py` 自动完成
+  清点→抽取→门禁→渲染→复检→公式化 result.json（content_map 逐元素溯源、
+  compliance_checks 逐条三元组 + 闸门枚举、export_artifact 含 sha256 与
+  渲染证据、gain_evidence 可复算增益指标），Agent 只做审阅精化。
+- 维护：新增关系类型需同步更新 `templates/visual_grammar.md`、
+  `validate_spec.py` 词表、`auto_extract.py` 动词表与渲染图元四处。
 
 ## 开源与复用
 
