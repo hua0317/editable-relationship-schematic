@@ -1329,6 +1329,7 @@ def draw_schematic(spec, preset, palettes, warnings, fig=None, rect=None,
     return fig, pre["actual_font"], {"width_mm": width_mm,
                                      "height_mm": height_mm,
                                      "dpi": pre["dpi"],
+                                     "line_pt": line_pt,
                                      "layout_audit": audit}
 
 
@@ -1347,7 +1348,7 @@ def find_err_col(cols, ycol, chart):
 
 
 def draw_chart(spec, preset, palettes, warnings, fig=None, rect=None,
-               gid_prefix=""):
+               gid_prefix="", spec_dir=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -1365,8 +1366,6 @@ def draw_chart(spec, preset, palettes, warnings, fig=None, rect=None,
                       or width_mm * 0.68)
     gp = gid_prefix
     chart = normalize_chart(spec.get("chart") or {})
-    spec_dir = os.path.dirname(os.path.abspath(
-        chart.get("__spec_path", ""))) if chart.get("__spec_path") else None
     df = chart.get("data_file")
     if df and not os.path.isfile(df) and spec_dir:
         df = os.path.join(spec_dir, df)
@@ -1511,7 +1510,7 @@ def draw_chart(spec, preset, palettes, warnings, fig=None, rect=None,
 
 
 # -------------------------------------------------------- multi-panel driver
-def render_panels(spec, presets, palettes, warnings):
+def render_panels(spec, presets, palettes, warnings, spec_dir=None):
     """Render a multi-panel figure: spec.panels[] each a sub-spec."""
     import matplotlib
     matplotlib.use("Agg")
@@ -1603,7 +1602,7 @@ def render_panels(spec, presets, palettes, warnings):
                 rect = [x0 + mx, y1 + my, w_f - 1.4 * mx, h_f - 1.6 * my]
                 fig, actual_font, _m = draw_chart(
                     sd["spec"], preset, palettes, warnings, fig=fig,
-                    rect=rect, gid_prefix=gp)
+                    rect=rect, gid_prefix=gp, spec_dir=spec_dir)
             else:
                 rect = [x0, y1, w_f, h_f]
                 fig, actual_font, _m = draw_schematic(
@@ -1622,6 +1621,7 @@ def render(spec_path, outdir, report_path):
     if spec is None:
         eprint("[render] spec unreadable: %s" % spec_path)
         return 2
+    spec_dir = os.path.dirname(os.path.abspath(spec_path))
     try:
         import matplotlib  # noqa: F401
     except Exception as exc:
@@ -1641,8 +1641,8 @@ def render(spec_path, outdir, report_path):
 
     try:
         if spec.get("panels"):
-            fig, actual_font, meta = render_panels(spec, presets,
-                                                   palettes, warnings)
+            fig, actual_font, meta = render_panels(
+                spec, presets, palettes, warnings, spec_dir=spec_dir)
         else:
             preset = resolve_preset(spec, presets, warnings)
             ftype = (spec.get("figure") or {}).get("type", "schematic")
@@ -1656,8 +1656,8 @@ def render(spec_path, outdir, report_path):
                 eprint("[render] REFUSED: empty figure spec")
                 return 3
             if ftype == "chart":
-                fig, actual_font, meta = draw_chart(spec, preset, palettes,
-                                                    warnings)
+                fig, actual_font, meta = draw_chart(
+                    spec, preset, palettes, warnings, spec_dir=spec_dir)
             else:
                 fig, actual_font, meta = draw_schematic(spec, preset,
                                                         palettes, warnings)
@@ -1718,7 +1718,7 @@ def render(spec_path, outdir, report_path):
     data_copied = []
     units = list(spec.get("panels") or []) or [spec]
     for u in units:
-        df = ((u or {}).get("chart") or {}).get("data_file")
+        df = find_data_file(u or {}, spec_dir)
         if df and os.path.isfile(df):
             dst = os.path.join(outdir, os.path.basename(df))
             try:

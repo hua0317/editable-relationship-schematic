@@ -1,0 +1,23 @@
+{
+  "spec_version": "1.0",
+  "case_id": "fixture-chart",
+  "figure": {
+    "type": "chart",
+    "preset": "journal_1col",
+    "footnote": "Source: data.csv (synthetic tutorial fixture)"
+  },
+  "entities": [],
+  "relations": [],
+  "groups": [],
+  "legend": {"categories": []},
+  "chart": {
+    "data_file": "data.csv",
+    "kind": "bar",
+    "x": "condition",
+    "y": ["signal"],
+    "xlabel": "Condition",
+    "ylabel": "Signal (fold)"
+  },
+  "annotations": [],
+  "layout": {}
+}

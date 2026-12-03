@@ -1,0 +1,44 @@
+{
+  "spec_version": "1.0",
+  "case_id": "fixture-pathway",
+  "figure": {
+    "type": "schematic",
+    "preset": "journal_1col",
+    "orientation": "LR",
+    "panel_label": "a",
+    "footnote": "Source: materials.txt (synthetic tutorial fixture)"
+  },
+  "entities": [
+    {"id": "e1", "label": "LigandE", "kind": "ligand",
+     "source": {"file": "materials.txt", "quote": "ligand LigandE activates ReceptorF"}},
+    {"id": "e2", "label": "ReceptorF", "kind": "receptor",
+     "source": {"file": "materials.txt", "quote": "LigandE activates ReceptorF"}},
+    {"id": "e3", "label": "KinaseA", "kind": "kinase",
+     "source": {"file": "materials.txt", "quote": "ReceptorF activates KinaseA"}},
+    {"id": "e4", "label": "FactorB", "kind": "TF",
+     "source": {"file": "materials.txt", "quote": "KinaseA phosphorylates FactorB"}},
+    {"id": "e5", "label": "ProteinC", "kind": "inhibitor",
+     "source": {"file": "materials.txt", "quote": "ProteinC inhibits FactorB"}}
+  ],
+  "relations": [
+    {"id": "r1", "type": "activates", "from": "e1", "to": "e2",
+     "source": {"file": "materials.txt", "quote": "LigandE activates ReceptorF"}},
+    {"id": "r2", "type": "activates", "from": "e2", "to": "e3",
+     "source": {"file": "materials.txt", "quote": "ReceptorF activates KinaseA"}},
+    {"id": "r3", "type": "phosphorylates", "from": "e3", "to": "e4", "label": "P",
+     "source": {"file": "materials.txt", "quote": "KinaseA phosphorylates FactorB"}},
+    {"id": "r4", "type": "inhibits", "from": "e5", "to": "e4",
+     "source": {"file": "materials.txt", "quote": "ProteinC inhibits FactorB"}}
+  ],
+  "groups": [
+    {"id": "g1", "label": "Cytoplasm", "members": ["e3", "e4"],
+     "source": {"file": "materials.txt", "quote": "in the cytoplasm"}}
+  ],
+  "legend": {"categories": [], "show_relation_glyphs": true},
+  "chart": null,
+  "annotations": [
+    {"id": "a1", "text": "stimulated 2 h",
+     "source": {"file": "materials.txt", "quote": "stimulated for 2 h"}}
+  ],
+  "layout": {}
+}

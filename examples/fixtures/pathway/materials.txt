@@ -1,0 +1,4 @@
+Synthetic tutorial fixture material (fictional pathway, not a real paper).
+The synthetic ligand LigandE activates ReceptorF at the membrane.
+ReceptorF activates KinaseA. KinaseA phosphorylates FactorB in the
+cytoplasm. ProteinC inhibits FactorB. Cells were stimulated for 2 h.

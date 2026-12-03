@@ -10,20 +10,13 @@
 | spec `type` | 图元 | 方向 | 典型证据措辞 |
 |---|---|---|---|
 | activates / promotes / induces | 实线箭头 → | from→to | "X activates Y", "X promotes", "X 激活" |
-| increases / enhances / raises | 实线箭头 → | from→to | "higher C stock under X", "X increased Y by 11%" |
-| decreases / reduces / lowers | 实线 + 末端 T 形横杠 ⊣ | from→to | "lower C stock under X", "X reduced Y by 44%" |
 | phosphorylates / modifies / translocates / degrades | 实线箭头 + 边上标注（如 P、Ub） | from→to | "X phosphorylates Y at S15" |
 | produces / expresses | 实线箭头 → | from→to | "X produces Y", "表达" |
 | precedes | 实线箭头 →（时序） | from→to | "before", "followed by", "随后" |
 | inhibits / represses / blocks | 实线 + 末端 T 形横杠 ⊣ | from→to | "X inhibits Y", "X 抑制", "blocks" |
 | binds / associates / complexes | 无箭头实线 —— | 无向 | "X binds Y", "forms a complex" |
-| correlates | 无箭头实线 ——（相关，无方向） | 无向 | "X was correlated with Y", "与…相关" |
 | regulates | 灰色实线箭头（方向已知但正负未明） | from→to | "regulates"（材料未说明促进/抑制） |
 | part_of / contains | **不得画成边**，用 groups 包含框 | 层级 | "is part of", "位于", "属于" |
-
-**正负效应优先用 increases/decreases**：生态、土壤、气候、材料等领域的"提高/
-降低某储量、浓度、速率"不是分子抑制，硬套 inhibits 会让读者把"降低碳储量"读成
-"抑制某个受体"。两者图元相同（箭头 / T 形横杠），但语义与图例文字不同。
 
 约定：
 
@@ -51,24 +44,12 @@
 
 ## 布局与图面规范
 
-- **分带（band）**：每个顶层分组独占一条横带，未分组实体单独成带，带序按成员
-  的最上游层号排序。这样包含框只可能框住自己的成员——"框住无关节点"是结构错误
-  （读者会以为该节点属于这个区室），`layout_audit.json` 会直接报 error。
-- 带内按有向关系最长路分层；同一 rank 列内的节点按邻居重心排序以压跨线；
-  反馈回路识别回边后分层并沿旁路绕行，环上节点仍全部可见。层次不满意时可用
-  `layout.ranks` / `layout.positions` 显式覆盖。
-- **正交布线**：相邻列之间的连线路由为"出框→列间通道竖直走→进框"，长竖段落在
-  列间空白通道内，不跨越任何节点；同一通道内的并行边按条数自动扇开（间距
-  ≤2.2 mm，通道宽度按最忙边界上的边数自适应加宽），避免融合成一条黑杠。
-- **连接点**：同一节点同一侧的多条边按另一端坐标排序后在边框上均匀分配
-  （间距 ≤2.4 mm），避免多条边从同一点射出糊成一条粗黑杠。
-- **边标签**：LR 放在通道右缘、按竖向最小间距 4.2 mm 避让；TB 放在入口竖线右侧、
-  目标框上方。标签带白底，允许压住自身连线，不允许压住其它标签或节点文字。
-- 字号层级：实体标签 = `font_pt`（默认 7 pt），边标注/图例/分组标签 =
-  `min_font_pt`（默认 5 pt），面板编号加粗。
+- 层级（rank）由有向关系最长路计算；可用 `layout.ranks` /
+  `layout.positions` 显式覆盖。环（反馈回路）允许存在，脚本会
+  warning 并给出部分排序，此时应人工用 `layout.ranks` 固定层次。
+- 字号层级：实体标签 = `font_pt`（默认 7 pt），边标注/图例/分组
+  标签 = `min_font_pt`（默认 5 pt），面板编号加粗。
 - 面板编号 `panel_label`（a、b、c…）按 task.md 要求；图下注
   `footnote` 注明来源（"Source: <file>"）。
-- 纵向（TB）在期刊栏宽内放不下并列节点时自动回退 LR 并记录原因，不把节点推出
-  画布；确需 TB 时用 `layout.ranks` 减少同层并列数或拆面板。
 - 示意图内不画与机制无关的装饰元素；无依据的图标、基因名、
   浓度、时间点、单位不得出现（validate_spec.py 逐项核对）。

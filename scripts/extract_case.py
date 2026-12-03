@@ -191,7 +191,9 @@ def main(argv):
     if not task_md:
         warnings.append("task.md not found under %s" % input_d)
 
-    # inventory
+    # inventory (each material is versioned by content hash so the
+    # provenance chain pins the exact source version reviewed)
+    import hashlib
     materials = []
     for root, _dirs, files in os.walk(input_d):
         for fn in sorted(files):
@@ -200,11 +202,13 @@ def main(argv):
                 continue
             try:
                 size = os.path.getsize(p)
+                with open(p, "rb") as fh:
+                    sha = hashlib.sha1(fh.read()).hexdigest()[:12]
             except OSError:
                 continue
             materials.append({"file": os.path.relpath(p, input_d),
                               "path": p, "role": classify(p),
-                              "bytes": size})
+                              "bytes": size, "sha1": sha})
     if not materials:
         warnings.append("no material files found under %s" % input_d)
 
@@ -346,12 +350,18 @@ def main(argv):
         warnings.append("er_list.md already exists; skeleton not "
                         "overwritten (re-run safety)")
     else:
+        ver_rows = "\n".join(
+            "| %s | %d | `%s` |" % (m["file"], m["bytes"], m["sha1"])
+            for m in materials)
         write_text(er_out, (
             "# 实体—关系清单（案例 %s）\n\n"
+            "## 材料版本（内容哈希，复核时据此锁定来源版本）\n\n"
+            "| 文件 | 字节 | sha1(前12位) |\n|------|------|---------------|\n%s\n\n"
+            "## 登记\n\n"
             "| id | 实体/关系 | 类型 | 方向 | 来源文件 | 页/位置 | 逐字 quote |\n"
             "|----|-----------|------|------|----------|---------|------------|\n"
             "\n<!-- 每个进入图面的实体、关系、数值、单位在此登记后再画图 -->\n"
-            % case_id))
+            % (case_id, ver_rows)))
 
     # honest stub result.json
     if output:

@@ -74,6 +74,26 @@ def check_svg(path, errors, warnings, details):
             if gid in gids:
                 dup += 1
             gids.add(gid)
+    # colour audit: list the palette actually used and flag the classic
+    # colourblind-hostile red/green category pairing (journal requirement)
+    cols = {m.group(1).lower() for m in
+            re.finditer(r"#([0-9a-fA-F]{6})\b", txt)}
+
+    def hue(c):
+        r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+        if r > 180 and g < 110 and b < 110:
+            return "red"
+        if g > 130 and r < 110 and b < 110:
+            return "green"
+        return None
+
+    classes = {hue(c) for c in cols} - {None}
+    details["colors_used"] = sorted("#" + c for c in cols)[:24]
+    if {"red", "green"} <= classes:
+        warnings.append("SVG uses both red and green category colours "
+                        "(colourblind-hostile pairing); use the "
+                        "colourblind-safe palettes in templates/"
+                        "palettes.json")
     # layer = any path segment of a hierarchical gid
     # ("entities/e1" and "panels/b/entities/e1" both expose "entities")
     segments = set()
@@ -258,6 +278,12 @@ def check_export(spec_path, figdir, corpus_dirs, report_path, min_dpi=300,
     if render_rep:
         canvas = render_rep.get("canvas") or {}
         details["font_actual"] = render_rep.get("font_actual")
+        lw = canvas.get("line_pt")
+        if lw is not None and float(lw) < 0.5:
+            warnings.append("line width %.2f pt is below the common "
+                            "journal minimum of 0.5 pt" % float(lw))
+        elif lw is not None:
+            details["line_pt"] = lw
         for w in render_rep.get("warnings") or []:
             if str(w).startswith("layout ERROR: "):
                 errors.append(str(w))

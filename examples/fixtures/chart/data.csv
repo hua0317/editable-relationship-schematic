@@ -1,0 +1,4 @@
+condition,signal,signal_sd
+Control,1.0,0.12
+DrugX,2.4,0.31
+DrugX+Inhibitor,1.2,0.18
